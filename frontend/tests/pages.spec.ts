@@ -168,6 +168,25 @@ test('пустой альбом не содержит демоисторий', a
   await expect(page.locator('#story-list li')).toHaveCount(0)
 })
 
+test('только в списке заголовок занимает не больше трёх строк', async ({ page }) => {
+  const titles = ['Как мы пропустили последний автобус и пели любимые песни на остановке до самого утра', 'Лето']
+  const records = titles.map((title, i) => ({
+    ...fields, title, id: String(i), palette: i, photo: { url: '/photo' }, audio: null,
+  }))
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.goto('/album/olya#stories')
+  const list = page.locator('#story-list .title')
+  await expect(list).toHaveText(titles)
+  const lines = (el: Element) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))
+  expect(await list.first().evaluate(lines)).toBe(3)
+  expect(await list.last().evaluate(lines)).toBe(1)
+  await list.first().click()
+  const heading = page.locator('#card-title')
+  await expect(heading).toHaveText(titles[0])
+  expect(await heading.evaluate(lines)).toBeGreaterThan(3)
+})
+
 test('цвет списка и карточки определяется палитрой из API, а не порядком в списке', async ({ page }) => {
   const root = '/api/album/olya/stories/'
   const records = [19, 0, 2].map((palette, i) => ({
