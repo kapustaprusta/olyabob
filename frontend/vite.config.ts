@@ -14,7 +14,7 @@ export default defineConfig({
         '.',
         '../interactive-mockups/friends-form/fonts',
         '../interactive-mockups/friends-form/arrow-right.svg',
-        '../interactive-mockups/friends-form/example-photo.jpg',
+        '../interactive-mockups/album/collage.css',
         '../interactive-mockups/album/assets',
       ],
     },

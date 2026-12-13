@@ -2,7 +2,7 @@ const demoStories = [
   {
     id: 'liza', sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса',
     message: 'Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!',
-    photo: {url: document.getElementById('friends-photo').src},
+    photo: {url: '../friends-form/example-photo.jpg'},
     audio: {kind: 'song', title: 'Heavy Wave', artist: 'Motorama', url: 'https://mmmotoramaaa.bandcamp.com/track/heavy-wave-2'},
   },
   {

@@ -1,0 +1,41 @@
+.collage {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  flex: none;
+  width: 85.13cqw;
+  aspect-ratio: 332 / 344;
+  background: var(--pink);
+  border-radius: 6px;
+  transform: translateX(-1px) rotate(-2deg);
+}
+/* Scale the original 332 × 344 collage coordinates with its width. */
+.collage::before, .collage > * {
+  position: absolute;
+  --unit: calc(100cqw / 332);
+}
+.collage::before {
+  content: "";
+  inset: 0;
+  background: url("assets/burst.svg") calc(10 * var(--unit)) calc(24 * var(--unit))
+    / calc(121 * var(--unit)) calc(99 * var(--unit)) no-repeat;
+}
+#album-portrait {
+  left: calc(22 * var(--unit));
+  bottom: 0;
+  width: calc(288 * var(--unit));
+}
+.collage .spark {
+  left: calc(60 * var(--unit));
+  top: calc(202 * var(--unit));
+  width: calc(31 * var(--unit));
+  aspect-ratio: 1;
+  background: url("assets/star.svg") top center / 95.1% auto no-repeat;
+  transform: rotate(12deg);
+  transform-origin: top left;
+}
+.collage .spark:last-child {
+  left: calc(294 * var(--unit));
+  top: calc(46 * var(--unit));
+  transform: rotate(12deg) scale(.6);
+}
