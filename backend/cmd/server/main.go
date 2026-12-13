@@ -15,7 +15,6 @@ import (
 
 	"github.com/kapustaprusta/olyabob/backend/internal/api"
 	"github.com/kapustaprusta/olyabob/backend/internal/db"
-	"github.com/kapustaprusta/olyabob/backend/migrations"
 )
 
 func main() {
@@ -38,13 +37,6 @@ func run() error {
 		return fmt.Errorf("create database pool: %w", err)
 	}
 	defer pool.Close()
-
-	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
-	err = migrations.Up(startup, pool)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("apply migrations: %w", err)
-	}
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
