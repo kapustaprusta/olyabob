@@ -25,6 +25,7 @@ services:
       ADD_KEY: "${ADD_KEY-demo}"
       ALBUM_KEY: "${ALBUM_KEY-olya}"
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_INVITE_KEY: "${TELEGRAM_INVITE_KEY:-}"
       DATABASE_URL: *database_url
     volumes:
       - media_data:/data/media

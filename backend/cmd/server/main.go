@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -53,17 +54,21 @@ func run() error {
 	}
 	defer media.Close()
 	stories := story.New(pool, media)
-	addKey := os.Getenv("ADD_KEY")
-	handler, err := api.New(stories, addKey, os.Getenv("ALBUM_KEY"))
+	addKey, albumKey := os.Getenv("ADD_KEY"), os.Getenv("ALBUM_KEY")
+	handler, err := api.New(stories, addKey, albumKey)
 	if err != nil {
 		return err
 	}
 	if token := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")); token != "" {
+		inviteKey, err := telegramInviteKey(addKey, albumKey, os.Getenv("TELEGRAM_INVITE_KEY"))
+		if err != nil {
+			return err
+		}
 		stopped := make(chan struct{})
 		go func() {
 			defer close(stopped)
 			slog.Info("starting Telegram bot")
-			telegram.Run(ctx, token, addKey, stories)
+			telegram.Run(ctx, token, inviteKey, stories)
 		}()
 		defer func() {
 			stop()
@@ -95,4 +100,15 @@ func run() error {
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}
+}
+
+func telegramInviteKey(addKey, albumKey, inviteKey string) (string, error) {
+	// Closing the web form closes submissions through Telegram as well.
+	if addKey == "" || inviteKey == "" {
+		return addKey, nil
+	}
+	if inviteKey == albumKey || !regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`).MatchString(inviteKey) {
+		return "", errors.New("TELEGRAM_INVITE_KEY must be a valid start parameter different from ALBUM_KEY")
+	}
+	return inviteKey, nil
 }
