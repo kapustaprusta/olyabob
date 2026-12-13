@@ -5,9 +5,11 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY migrations ./migrations
+RUN CGO_ENABLED=0 go build -trimpath -o /migrate ./cmd/migrate
 RUN CGO_ENABLED=0 go build -trimpath -o /server ./cmd/server
 
 FROM docker.io/library/alpine:3.24
+COPY --from=build /migrate /usr/local/bin/migrate
 COPY --from=build /server /usr/local/bin/server
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/server"]
