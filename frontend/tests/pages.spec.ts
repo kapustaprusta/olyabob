@@ -6,7 +6,19 @@ const photo = fileURLToPath(new URL('../../interactive-mockups/friends-form/exam
 const voice = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-voice.m4a', import.meta.url))
 const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса', message: 'С днём рождения!' }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, browserName }) => {
+  if (browserName === 'webkit') {
+    // WebKit omits multipart file bytes in intercepted requests. Let the browser encode
+    // the same FormData before Playwright reads it with postDataBuffer().
+    await page.addInitScript(() => {
+      const native = window.fetch
+      window.fetch = async (input, init) => {
+        if (!(init?.body instanceof FormData)) return native(input, init)
+        const request = new Request(input, init)
+        return native(input, { ...init, headers: request.headers, body: await request.arrayBuffer() })
+      }
+    })
+  }
   // All API calls in these scenarios stay inside the test, including failed retries.
   await page.route('**/api/**', route => route.fulfill({ status: 404 }))
   await page.route('**/api/add/demo', route => route.fulfill({ json: { status: 'ok' } }))
@@ -78,6 +90,77 @@ test('обязательные поля, возврат к форме, отпр�
   expect((attempts[1].get('photo') as File).size).toBeGreaterThan(0)
 })
 
+test('назад и вперёд между формой и предпросмотром без новых записей в истории браузера', async ({ page }) => {
+  await fill(page)
+  const next = page.locator('#preview-button')
+  const count = await page.evaluate(() => history.length)
+  await next.click()
+  await expect(page.locator('#preview')).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('#story')).toBeVisible()
+  for (const [key, value] of Object.entries(fields)) await expect(page.locator('#' + key)).toHaveValue(value)
+  await expect(page.locator('#photo-button img')).toBeVisible()
+  await page.locator('#title').fill('Новая история')
+  await page.goForward()
+  await expect(page.locator('#card-title')).toHaveText('Новая история')
+  await page.getByText('К истории').click()
+  await next.click()
+  await expect(page.locator('#preview')).toBeVisible()
+  expect(await page.evaluate(() => history.length)).toBe(count + 1)
+
+  await page.reload()
+  await expect(page.locator('#story')).toBeVisible()
+  await expect(page.locator('#title')).toHaveValue('Новая история')
+  await next.click()
+  await expect(page.locator('#preview')).toBeVisible()
+
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/add/demo/stories', async route => {
+    const body = await submitted(route)
+    await pending
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await page.locator('#add-story').click()
+  await page.goBack()
+  await expect(page.locator('#add-story')).toBeDisabled()
+  await expect(page.locator('#story')).toBeHidden()
+  release()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  await expect(page.locator('#add-story')).toBeHidden()
+})
+
+test('при ошибке или отмене замены отправляется исходная фотография', async ({ page }) => {
+  let uploaded: File | undefined
+  await page.route('**/api/add/demo/stories', async route => {
+    const body = await submitted(route)
+    uploaded = body.get('photo') as File
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  const input = page.locator('#photo-file')
+  const image = page.locator('#photo-button img')
+  const src = await image.getAttribute('src')
+  for (const file of [
+    { name: 'unsupported.heic', mimeType: 'image/heic', buffer: Buffer.from('heic') },
+    { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('broken') },
+    { name: 'large.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) },
+  ]) {
+    await input.setInputFiles(file)
+    await expect(page.locator('#photo-status')).toBeVisible()
+    await expect(image).toHaveAttribute('src', src!)
+    await expect(page.locator('#preview-button')).toBeEnabled()
+  }
+  await input.dispatchEvent('cancel')
+  await page.locator('#preview-button').click()
+  await expect(page.locator('#cover-photo')).toHaveAttribute('src', src!)
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(Buffer.from(await uploaded!.arrayBuffer()).equals(readFileSync(photo))).toBe(true)
+})
+
 test('песня и смена палитры между предпросмотром и отправкой', async ({ page }) => {
   const link = 'https://music.yandex.ru/track/1'
   await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Alps', artist: 'Motorama' } }))
@@ -129,7 +212,7 @@ test('при отказе в доступе к микрофону форма п�
 test('запись голоса, прослушивание и отправка', async ({ page }) => {
   await page.addInitScript(() => {
     // A generated tone exercises the browser MediaRecorder without using the user's microphone.
-    navigator.mediaDevices.getUserMedia = async () => {
+    const getUserMedia = async () => {
       const context = new AudioContext()
       const tone = context.createOscillator()
       const output = context.createMediaStreamDestination()
@@ -137,6 +220,7 @@ test('запись голоса, прослушивание и отправка'
       tone.start()
       return output.stream
     }
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia } })
   })
   let submission: FormData | undefined
   await page.route('**/api/add/demo/stories', async route => {

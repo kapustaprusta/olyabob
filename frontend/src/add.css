@@ -1,3 +1,5 @@
+#draft-status { margin: -14px 0 0; color: #575757; font-size: 14px; line-height: 19px }
+#draft-status:empty { display: none }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px }
 label, .label { display: block; font-size: 14px; font-weight: 500; line-height: 18px }
 .required { color: #b4234a; font-weight: 700 }

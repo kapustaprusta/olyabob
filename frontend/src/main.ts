@@ -9,7 +9,7 @@ export const invalidLink = 'Ссылка недействительна. Про�
 export const closed = 'Приём поздравлений завершён.'
 
 // A friend checks the invitation. Only the album link can request the actual stories.
-export function loadPage(page: 'add' | 'album', ready: (base: string, data: unknown) => void) {
+export function loadPage(page: 'add' | 'album', ready: (base: string, data: unknown) => void | Promise<void>) {
   const match = location.pathname.match(/^\/(add|album)\/([^/]+)\/?$/)
   const status = byId('load-status')
   const retry = byId<HTMLButtonElement>('retry')
@@ -36,7 +36,7 @@ export function loadPage(page: 'add' | 'album', ready: (base: string, data: unkn
       if (page === 'add' ? data?.status !== 'ok' : !Array.isArray(data)) {
         throw new Error('Unexpected API response')
       }
-      ready(base, data)
+      await ready(base, data)
       byId('loading').hidden = true
     } catch {
       status.textContent = 'Не удалось загрузить страницу.'
