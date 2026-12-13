@@ -43,6 +43,10 @@ func parseForm(form *multipart.Form) (submission, error) {
 			return p, ErrInvalid
 		}
 		value := strings.TrimSpace(values[0])
+		if name == "message" {
+			// Browsers send textarea line breaks as CRLF in FormData.
+			value = strings.ReplaceAll(value, "\r\n", "\n")
+		}
 		if utf8.RuneCountInString(value) > limit {
 			return p, ErrInvalid
 		}
