@@ -253,7 +253,7 @@ test('пустой альбом не содержит демоисторий', a
   await expect(page.locator('#story-list li')).toHaveCount(0)
 })
 
-test('«Погнали!» показывает истории, добавленные при открытой обложке', async ({ page }) => {
+test('«Погнали!» и возврат из карточки по ссылке или через браузер обновляют список', async ({ page }) => {
   const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
   const records: typeof story[] = []
   let requests = 0
@@ -282,9 +282,52 @@ test('«Погнали!» показывает истории, добавлен�
   await expect(titles).toHaveText([story.title, next.title])
   await titles.last().click()
   await expect(page.locator('#card-title')).toHaveText(next.title)
-  await page.getByText('К поздравлениям').click()
-  await expect(page.locator('#story-list a').last()).toBeFocused()
   expect(requests).toBe(2)
+
+  const third = { ...story, id: '3', title: 'Первый поезд к морю' }
+  records.push(third)
+  await page.getByText('К поздравлениям').click()
+  await expect(titles).toHaveText([story.title, next.title, third.title])
+  await expect(page.locator('#story-list a').nth(1)).toBeFocused()
+  expect(requests).toBe(3)
+
+  await titles.last().click()
+  await expect(page.locator('#card-title')).toHaveText(third.title)
+  records.push({ ...story, id: '4', title: 'Новая история' })
+  await page.goBack()
+  await expect(titles).toHaveText([story.title, next.title, third.title, 'Новая история'])
+  await expect(page.locator('#story-list a').nth(2)).toBeFocused()
+  expect(requests).toBe(4)
+})
+
+test('при возврате список доступен сразу, даже если обновление задержалось или не удалось', async ({ page }) => {
+  const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+  const url = '**/api/album/olya/stories'
+  await page.route(url, route => route.fulfill({ json: [story] }))
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.goto('/album/olya#story/1')
+  const back = page.getByText('К поздравлениям')
+  const row = page.locator('#story-list a')
+  await expect(back).toBeVisible()
+
+  let hold!: (route: Route) => void
+  const pending = new Promise<Route>(resolve => { hold = resolve })
+  await page.route(url, hold, { times: 1 })
+  await back.click()
+  const refresh = await pending
+  await expect(page.locator('#loading')).toBeHidden()
+  await row.click()
+  await expect(back).toBeVisible()
+  await refresh.fulfill({ json: [] })
+
+  await page.route(url, route => route.fulfill({ status: 503 }), { times: 1 })
+  const failed = page.waitForResponse(url)
+  await back.click()
+  expect((await failed).status()).toBe(503)
+  await expect(page.locator('#loading')).toBeHidden()
+  await expect(row).toBeFocused()
+  await row.click()
+  await expect(page.locator('#card-title')).toHaveText(story.title)
 })
 
 test('только в списке заголовок занимает не больше трёх строк', async ({ page }) => {

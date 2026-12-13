@@ -8,7 +8,11 @@ export const fileLimit = 20 * 1024 * 1024
 export const invalidLink = 'Ссылка недействительна. Проверь, что она скопирована целиком.'
 export const closed = 'Приём поздравлений завершён.'
 
-export function loadPage(page: 'add' | 'album' | 'stories', ready: (base: string, data: unknown) => void | Promise<void>) {
+export function loadPage(
+  page: 'add' | 'album' | 'stories',
+  ready: (base: string, data: unknown) => void | Promise<void>,
+  { background = false } = {},
+) {
   const section = page === 'stories' ? 'album' : page
   const match = location.pathname.match(/^\/(add|album)\/([^/]+)\/?$/)
   const loading = byId('loading')
@@ -17,7 +21,7 @@ export function loadPage(page: 'add' | 'album' | 'stories', ready: (base: string
   const controller = new AbortController()
 
   async function load() {
-    loading.hidden = false
+    loading.hidden = background
     retry.hidden = true
     if (!match || match[1] !== section) {
       status.textContent = invalidLink

@@ -56,6 +56,24 @@ function openAlbum() {
     currentPage?.classList.toggle('is-scrolled', window.scrollY > 1)
   }
 
+  function updateStories(next: AlbumStory[]) {
+    // Stories are appended in submission order. Keep the existing links and photos in place.
+    if (!contents.hidden && stories.every((story, i) => story.id === next[i]?.id)) {
+      list.append(...next.slice(stories.length).map(storyRow))
+    } else {
+      const active = document.activeElement
+      const refocus = active instanceof HTMLAnchorElement && list.contains(active)
+      list.replaceChildren(...next.map(storyRow))
+      if (refocus) {
+        const target = [...list.querySelectorAll('a')].find(link => link.href === active.href) ?? contents
+        target.focus({ preventScroll: true })
+      }
+    }
+    stories = next
+    byId('empty').hidden = stories.length > 0
+    list.hidden = !stories.length
+  }
+
   function navigate() {
     cancelLoad?.()
     cancelLoad = undefined
@@ -64,12 +82,7 @@ function openAlbum() {
     if (!currentPage || (currentPage === cover && !onCover)) {
       cover.hidden = true
       cancelLoad = loadPage(onCover ? 'album' : 'stories', (_, data) => {
-        if (!onCover) {
-          stories = data as AlbumStory[]
-          byId('empty').hidden = stories.length > 0
-          list.hidden = !stories.length
-          list.replaceChildren(...stories.map(storyRow))
-        }
+        if (!onCover) updateStories(data as AlbumStory[])
         cancelLoad = undefined
         showPage(onCover, storyId)
       })
@@ -81,7 +94,8 @@ function openAlbum() {
   function showPage(onCover: boolean, storyId?: string) {
     const index = storyId ? stories.findIndex(story => story.id === storyId) : -1
     const page = onCover ? cover : index >= 0 ? detail : contents
-    const restore = page === contents && currentPage === detail ? position : undefined
+    const returning = page === contents && currentPage === detail
+    const restore = returning ? position : undefined
     if (page === detail && currentPage === contents) {
       position = { top: window.scrollY, link: list.children[index].querySelector('a')! }
     }
@@ -99,6 +113,9 @@ function openAlbum() {
     target.focus({ preventScroll: true })
     window.scrollTo(0, restore?.top ?? 0)
     updateBackBar()
+    if (returning) {
+      cancelLoad = loadPage('stories', (_, data) => updateStories(data as AlbumStory[]), { background: true })
+    }
   }
 
   history.scrollRestoration = 'manual'
