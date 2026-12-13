@@ -2,7 +2,7 @@
 
 Альбом ко дню рождения Оли. Друзья могут добавить фотографию, поздравление и песню или голосовое сообщение.
 
-[Макеты в Figma](https://www.figma.com/design/EA7rXNatY3QtFVQA5mDKaA/olyabob?node-id=36-83) · [Форма для друзей](./friends-form.html) · [Исходники формы](./interactive-mockups/friends-form/)
+[Макеты в Figma](https://www.figma.com/design/EA7rXNatY3QtFVQA5mDKaA/olyabob?node-id=36-83) · [Форма для друзей](./interactive-mockups/friends-form.html) · [Исходники формы](./interactive-mockups/friends-form/)
 
 ## Локальный запуск через Podman
 
@@ -87,20 +87,20 @@ npm run dev
 
 ## Локальный прототип
 
-Прототип использует HTML, CSS и JavaScript в браузере, Python 3 и SQLite на Mac.
+В [interactive-mockups/](./interactive-mockups/) лежат готовые HTML-файлы, исходники макетов и скрипт запуска локального сервера. Прототип использует HTML, CSS и JavaScript в браузере, Python 3 и SQLite на Mac.
 
 ### Демоверсия альбома
 
-Скачай [album.html](./album.html) и открой его в браузере. Внутри три примера поздравлений с фотографиями, ссылками на песни и голосовым сообщением. Для демо голос синтезирован.
+Скачай [album.html](./interactive-mockups/album.html) и открой его в браузере. Внутри три примера поздравлений с фотографиями, ссылками на песни и голосовым сообщением. Для демо голос синтезирован.
 
-Чтобы пересобрать файл из [исходников альбома](./interactive-mockups/album/), выполни в корне проекта `python3 interactive-mockups/album/build.py`.
+Чтобы пересобрать файл из [исходников альбома](./interactive-mockups/album/), выполни в корне проекта `python3 interactive-mockups/album/build.py`. Скрипт обновит `interactive-mockups/album.html`.
 
 ### Запуск на Mac
 
-Для запуска нужен Python 3. Скачай репозиторий и дважды нажми `open-form.command` в Finder или выполни в Терминале команду из корня проекта.
+Для запуска нужен Python 3. Скачай репозиторий, открой папку `interactive-mockups` в Finder и дважды нажми [open-form.command](./interactive-mockups/open-form.command). Также можно запустить сервер из корня проекта в Терминале.
 
 ```sh
-python3 open-form.command
+python3 interactive-mockups/open-form.command
 ```
 
 [Форма](http://127.0.0.1:48765/) откроется в браузере на этом Mac. Оставь окно Терминала открытым, пока работаешь с формой или смотришь альбом. Локальный сервер сохраняет истории на компьютере и получает названия треков из Яндекс Музыки.

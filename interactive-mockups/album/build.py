@@ -41,7 +41,7 @@ def build():
         html = html.replace(tag, '')
     html = re.sub(r'src="([^"]+)"', lambda img: f'src="{data_url(SOURCE / img[1])}"', html)
     html = html.replace('</body>', '\n'.join(scripts) + '\n</body>')
-    (SOURCE.parents[1] / 'album.html').write_text(html, encoding='utf-8')
+    (SOURCE.parent / 'album.html').write_text(html, encoding='utf-8')
 
 
 if __name__ == '__main__':

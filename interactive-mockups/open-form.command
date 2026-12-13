@@ -21,7 +21,7 @@ from uuid import UUID
 HOST, PORT = '127.0.0.1', 48765
 ADDRESS = f'http://{HOST}:{PORT}/'
 FORM = Path(__file__).resolve().with_name('friends-form.html')
-FORM_ASSETS = FORM.parent / 'interactive-mockups' / 'friends-form'
+FORM_ASSETS = FORM.parent / 'friends-form'
 ALBUM = FORM.with_name('album.html')
 PAGES = {'/': FORM, '/album': ALBUM, '/album.html': ALBUM}
 TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
