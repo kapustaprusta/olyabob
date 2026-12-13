@@ -39,6 +39,8 @@ func TestAccess(t *testing.T) {
 		{open, "GET", "/api/add/read/preview", 404},
 		{open, "GET", "/api/add/read/song", 404},
 		{open, "POST", "/api/add/read/stories", 404},
+		{open, "GET", "/api/album/read", 200},
+		{open, "GET", "/api/album/write", 404},
 		{open, "GET", "/api/album/write/stories", 404},
 		{open, "GET", "/api/album/write/stories/id/photo", 404},
 		{open, "GET", "/api/album/write/stories/id/voice", 404},

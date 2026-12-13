@@ -24,6 +24,7 @@ const contents = document.getElementById('stories');
 const detail = document.getElementById('detail');
 const storyList = document.getElementById('story-list');
 const rowTemplate = document.getElementById('story-row');
+const localAlbum = location.protocol !== 'file:' && location.pathname === '/album';
 let albumStories = [];
 let listPosition;
 
@@ -45,8 +46,10 @@ function storyRow(story, index) {
 
 function showPage() {
   const match = location.hash.match(/^#story\/(.+)$/);
+  const onCover = !match && location.hash !== '#stories';
+  if (localAlbum && !onCover && !cover.hidden) loadStories();
   const index = match ? albumStories.findIndex(story => story.id === match[1]) : -1;
-  const page = index >= 0 ? detail : (match || location.hash === '#stories' ? contents : cover);
+  const page = onCover ? cover : index >= 0 ? detail : contents;
   const restore = page === contents && !detail.hidden && listPosition;
   if (page === detail && !contents.hidden) {
     listPosition = {top: window.scrollY, link: storyList.children[index].querySelector('a')};
@@ -70,6 +73,7 @@ function setStories(records) {
 }
 
 async function loadStories() {
+  albumStories = [];
   const item = document.createElement('li');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
@@ -81,7 +85,7 @@ async function loadStories() {
     if (!response.ok) throw new Error('Album unavailable');
     const records = await response.json();
     if (!Array.isArray(records)) throw new Error('Unexpected story list');
-    setStories(records);
+    if (item.isConnected && !contents.hidden) setStories(records);
   } catch {
     status.textContent = 'Не удалось загрузить поздравления. ';
     const retry = document.createElement('button');
@@ -95,9 +99,5 @@ async function loadStories() {
 
 history.scrollRestoration = 'manual';
 window.addEventListener('hashchange', showPage);
-if (location.protocol !== 'file:' && location.pathname === '/album') {
-  showPage();
-  loadStories();
-} else {
-  setStories(demoStories);
-}
+if (localAlbum) showPage();
+else setStories(demoStories);

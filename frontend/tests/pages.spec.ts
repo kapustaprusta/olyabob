@@ -22,6 +22,7 @@ test.beforeEach(async ({ page, browserName }) => {
   // All API calls in these scenarios stay inside the test, including failed retries.
   await page.route('**/api/**', route => route.fulfill({ status: 404 }))
   await page.route('**/api/add/demo', route => route.fulfill({ json: { status: 'ok' } }))
+  await page.route('**/api/album/olya', route => route.fulfill({ json: { status: 'ok' } }))
   await page.route('**/api/add/demo/preview', route => route.fulfill({ json: { palette: 0 } }))
 })
 
@@ -250,6 +251,40 @@ test('пустой альбом не содержит демоисторий', a
   await page.getByText('Погнали!').click()
   await expect(page.locator('#empty')).toBeVisible()
   await expect(page.locator('#story-list li')).toHaveCount(0)
+})
+
+test('«Погнали!» показывает истории, добавленные при открытой обложке', async ({ page }) => {
+  const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+  const records: typeof story[] = []
+  let requests = 0
+  await page.route('**/api/album/olya/stories', route => {
+    requests++
+    return route.fulfill({ json: records })
+  })
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.goto('/album/olya')
+  const open = page.getByText('Погнали!')
+  await expect(open).toBeVisible()
+  expect(requests).toBe(0)
+  records.push(story)
+  await open.click()
+  const titles = page.locator('#story-list .title')
+  await expect(titles).toHaveText([story.title])
+  await expect(page.locator('#empty')).toBeHidden()
+  expect(requests).toBe(1)
+
+  await page.getByText('К обложке').click()
+  await expect(open).toBeVisible()
+  expect(requests).toBe(1)
+  const next = { ...story, id: '2', title: 'Торт на двоих' }
+  records.push(next)
+  await open.click()
+  await expect(titles).toHaveText([story.title, next.title])
+  await titles.last().click()
+  await expect(page.locator('#card-title')).toHaveText(next.title)
+  await page.getByText('К поздравлениям').click()
+  await expect(page.locator('#story-list a').last()).toBeFocused()
+  expect(requests).toBe(2)
 })
 
 test('только в списке заголовок занимает не больше трёх строк', async ({ page }) => {

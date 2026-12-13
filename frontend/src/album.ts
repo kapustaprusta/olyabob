@@ -36,7 +36,7 @@ function storyRow(story: AlbumStory) {
   return row
 }
 
-function openAlbum(stories: AlbumStory[]) {
+function openAlbum() {
   loadPhoto(byId<HTMLImageElement>('friends-photo'), friendsPhoto)
   const photo = byId<HTMLImageElement>('cover-photo')
   const missing = document.createElement('span')
@@ -47,19 +47,41 @@ function openAlbum(stories: AlbumStory[]) {
     photo.hidden = true
     missing.hidden = false
   }
-  byId('empty').hidden = stories.length > 0
-  list.hidden = !stories.length
-  list.replaceChildren(...stories.map(storyRow))
+  let stories: AlbumStory[] = []
+  let currentPage: HTMLElement | undefined
+  let cancelLoad: (() => void) | undefined
   let position: { top: number, link: HTMLAnchorElement } | undefined
 
   function navigate() {
-    const match = location.hash.match(/^#story\/(.+)$/)
-    const index = match ? stories.findIndex(story => story.id === match[1]) : -1
-    const page = index >= 0 ? detail : (match || location.hash === '#stories' ? contents : cover)
-    const restore = page === contents && !detail.hidden ? position : undefined
-    if (page === detail && !contents.hidden) {
+    cancelLoad?.()
+    cancelLoad = undefined
+    const storyId = location.hash.match(/^#story\/(.+)$/)?.[1]
+    const onCover = !storyId && location.hash !== '#stories'
+    if (!currentPage || (currentPage === cover && !onCover)) {
+      cover.hidden = true
+      cancelLoad = loadPage(onCover ? 'album' : 'stories', (_, data) => {
+        if (!onCover) {
+          stories = data as AlbumStory[]
+          byId('empty').hidden = stories.length > 0
+          list.hidden = !stories.length
+          list.replaceChildren(...stories.map(storyRow))
+        }
+        cancelLoad = undefined
+        showPage(onCover, storyId)
+      })
+    } else {
+      showPage(onCover, storyId)
+    }
+  }
+
+  function showPage(onCover: boolean, storyId?: string) {
+    const index = storyId ? stories.findIndex(story => story.id === storyId) : -1
+    const page = onCover ? cover : index >= 0 ? detail : contents
+    const restore = page === contents && currentPage === detail ? position : undefined
+    if (page === detail && currentPage === contents) {
       position = { top: window.scrollY, link: list.children[index].querySelector('a')! }
     }
+    currentPage = page
     for (const section of [cover, contents, detail]) section.hidden = section !== page
     if (page === detail) {
       photo.hidden = false
@@ -79,4 +101,4 @@ function openAlbum(stories: AlbumStory[]) {
   navigate()
 }
 
-loadPage('album', (_, stories) => openAlbum(stories as AlbumStory[]))
+openAlbum()

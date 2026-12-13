@@ -42,12 +42,14 @@ func New(stories store, addKey, albumKey string) (http.Handler, error) {
 	s := server{stories}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
-	mux.HandleFunc("GET /api/add/{key}", access(addKey, func(w http.ResponseWriter, _ *http.Request) {
+	checkLink := func(w http.ResponseWriter, _ *http.Request) {
 		respond(w, http.StatusOK, map[string]string{"status": "ok"})
-	}))
+	}
+	mux.HandleFunc("GET /api/add/{key}", access(addKey, checkLink))
 	mux.HandleFunc("GET /api/add/{key}/preview", access(addKey, s.preview))
 	mux.HandleFunc("GET /api/add/{key}/song", access(addKey, song))
 	mux.HandleFunc("POST /api/add/{key}/stories", access(addKey, s.submit))
+	mux.HandleFunc("GET /api/album/{key}", access(albumKey, checkLink))
 	mux.HandleFunc("GET /api/album/{key}/stories", access(albumKey, s.list))
 	mux.HandleFunc("GET /api/album/{key}/stories/{id}/{kind}", access(albumKey, s.media))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

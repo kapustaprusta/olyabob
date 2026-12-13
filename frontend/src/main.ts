@@ -8,37 +8,44 @@ export const fileLimit = 20 * 1024 * 1024
 export const invalidLink = 'Ссылка недействительна. Проверь, что она скопирована целиком.'
 export const closed = 'Приём поздравлений завершён.'
 
-// A friend checks the invitation. Only the album link can request the actual stories.
-export function loadPage(page: 'add' | 'album', ready: (base: string, data: unknown) => void | Promise<void>) {
+export function loadPage(page: 'add' | 'album' | 'stories', ready: (base: string, data: unknown) => void | Promise<void>) {
+  const section = page === 'stories' ? 'album' : page
   const match = location.pathname.match(/^\/(add|album)\/([^/]+)\/?$/)
+  const loading = byId('loading')
   const status = byId('load-status')
   const retry = byId<HTMLButtonElement>('retry')
+  const controller = new AbortController()
 
   async function load() {
+    loading.hidden = false
     retry.hidden = true
-    if (!match || match[1] !== page) {
+    if (!match || match[1] !== section) {
       status.textContent = invalidLink
       return
     }
 
-    const base = '/api/' + page + '/' + match[2]
+    const base = '/api/' + section + '/' + match[2]
     status.textContent = 'Загружаем…'
     try {
-      const response = await fetch(page === 'add' ? base : base + '/stories', {
-        signal: AbortSignal.timeout(10000),
+      const timeout = AbortSignal.timeout(10000)
+      const response = await fetch(page === 'stories' ? base + '/stories' : base, {
+        signal: AbortSignal.any?.([controller.signal, timeout]) ?? timeout,
       })
+      if (controller.signal.aborted) return
       if (response.status === 404 || response.status === 410) {
         status.textContent = response.status === 410 ? closed : invalidLink
         return
       }
       if (!response.ok) throw new Error('API unavailable')
       const data = await response.json()
-      if (page === 'add' ? data?.status !== 'ok' : !Array.isArray(data)) {
+      if (controller.signal.aborted) return
+      if (page === 'stories' ? !Array.isArray(data) : data?.status !== 'ok') {
         throw new Error('Unexpected API response')
       }
       await ready(base, data)
-      byId('loading').hidden = true
+      loading.hidden = true
     } catch {
+      if (controller.signal.aborted) return
       status.textContent = 'Не удалось загрузить страницу.'
       retry.hidden = false
     }
@@ -46,4 +53,8 @@ export function loadPage(page: 'add' | 'album', ready: (base: string, data: unkn
 
   retry.onclick = load
   void load()
+  return () => {
+    controller.abort()
+    loading.hidden = true
+  }
 }
