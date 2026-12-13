@@ -1,0 +1,66 @@
+@font-face {
+  font-family: Unbounded;
+  src: url('../../friends-form/fonts/unbounded.woff') format('woff');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Golos;
+  src: url('../../friends-form/fonts/golos-text.woff') format('woff');
+  font-display: swap;
+}
+
+body {
+  margin: 0;
+  background: #eae6df;
+  color: #231e25;
+  font: 18px/1.45 Golos, sans-serif;
+}
+
+main {
+  --accent: #ffe46a;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: auto;
+  padding: 32px 24px;
+  max-width: 430px;
+  min-height: 100svh;
+  background: #fff9ed;
+}
+
+.album { --accent: #a9deea }
+
+.label {
+  align-self: flex-start;
+  margin: auto 0 24px;
+  padding: 6px 12px;
+  transform: rotate(-3deg);
+  background: var(--accent);
+}
+
+h1 {
+  margin: 0;
+  font: 500 clamp(26px, 9.5vw, 42px)/1.15 Unbounded, sans-serif;
+  letter-spacing: -.03em;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid #231e2533;
+  font-size: 15px;
+}
+
+button {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  background: #231e25;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}

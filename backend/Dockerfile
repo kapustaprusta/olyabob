@@ -1,0 +1,13 @@
+FROM docker.io/library/golang:1.27.1-alpine3.24 AS build
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY migrations ./migrations
+RUN CGO_ENABLED=0 go build -trimpath -o /server ./cmd/server
+
+FROM docker.io/library/alpine:3.24
+COPY --from=build /server /usr/local/bin/server
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/server"]

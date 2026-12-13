@@ -1,0 +1,15 @@
+:80 {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		root * /srv
+		redir / /add/ 302
+		rewrite /add/* /add/index.html
+		rewrite /album/* /album/index.html
+		file_server
+	}
+}

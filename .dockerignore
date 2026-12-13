@@ -1,0 +1,11 @@
+*
+!Caddyfile
+!friends-form/
+friends-form/*
+!friends-form/fonts/
+!frontend/
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+frontend/.env*

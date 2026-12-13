@@ -4,9 +4,59 @@
 
 [Макеты в Figma](https://www.figma.com/design/EA7rXNatY3QtFVQA5mDKaA/olyabob?node-id=36-83) · [Форма для друзей](./friends-form.html) · [Исходники формы](./friends-form/)
 
+## Локальный запуск через Podman
+
+В [frontend](./frontend/) и [backend](./backend/) лежит каркас онлайн-версии. Обе страницы показывают состояние подключения к API. Проверку ключей, отправку и просмотр историй ещё предстоит реализовать. Посмотреть готовые экраны можно в [локальном прототипе](#локальный-прототип).
+
+Для запуска нужны Podman и [провайдер Compose](https://docs.podman.io/en/latest/markdown/podman-compose.1.html), например `docker-compose`. На Mac проверь `podman machine list`. Если машины ещё нет, создай её командой `podman machine init`. Для запуска остановленной машины выполни `podman machine start`.
+
+Из корня репозитория запусти все три сервиса.
+
+```sh
+podman compose up --build -d
+podman compose ps
+```
+
+Открой [форму](http://localhost:8080/add/demo) или [альбом](http://localhost:8080/album/demo). `demo` — пример ключа. Запрос [GET /api/health](http://localhost:8080/api/health) проходит через Caddy в Go и проверяет доступ к таблице историй в PostgreSQL. При успехе ответ будет `{"status":"ok"}`.
+
+[Compose](./compose.yaml) настроен для разработки. Caddy слушает локальный порт `8080` по HTTP, PostgreSQL доступен на `127.0.0.1:55432`. Порты можно изменить через `HTTP_PORT` и `POSTGRES_PORT` в корневом файле `.env`. Для остановки выполни `podman compose down`. Данные PostgreSQL сохранятся в именованном томе. С Docker те же команды работают через `docker compose`.
+
+### Разработка без пересборки контейнеров
+
+Понадобятся Go 1.26+ и Node.js 24 с npm. Если весь проект уже запущен через Compose, сначала останови его, чтобы освободить порт 8080. Оставь в контейнере только базу и запусти API из исходников.
+
+```sh
+podman compose up -d --wait postgres
+cd backend
+DATABASE_URL='postgres://olyabob:olyabob-local@127.0.0.1:55432/olyabob?sslmode=disable' go run ./cmd/server
+```
+
+Бэкенд применяет [миграции goose](./backend/migrations/) при старте. После изменения [SQL-запросов](./backend/queries/) или схемы выполни `sqlc generate` из `backend/`. Код в [internal/db](./backend/internal/db/) сгенерирован с помощью sqlc 1.31.1.
+
+Во втором терминале из корня проекта запусти Vite. Он обновляет страницы при изменении файлов и направляет запросы `/api/*` в Go.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Открой [форму](http://localhost:5173/add/demo) или [альбом](http://localhost:5173/album/demo).
+
+### Проверки
+
+| Каталог | Команда | Что проверяет |
+| --- | --- | --- |
+| `backend/` | `go test ./...` | Ответы API при доступной и недоступной базе |
+| `frontend/` | `npm run build` | Типы TypeScript и сборку обеих страниц |
+| `frontend/` | `npm test` | Обе страницы и повтор после сбоя API через запущенный Compose |
+| `frontend/` | `BASE_URL=http://localhost:5173 npm test` | Те же сценарии через Vite |
+
+Для Playwright после `npm ci` один раз выполни `npx playwright install chromium`. Если уже установлен Google Chrome, можно сразу запустить `PLAYWRIGHT_CHANNEL=chrome npm test`.
+
 ## Архитектура и стек онлайн-версии
 
-Сейчас в репозитории есть [локальный прототип](#локальный-прототип). Для онлайн-версии выбрали модульный монолит. На одном VPS через Docker Compose будут работать три контейнера — Caddy, Go-приложение и PostgreSQL.
+Для онлайн-версии выбрали модульный монолит. На одном VPS через Docker Compose будут работать три контейнера — Caddy, Go-приложение и PostgreSQL.
 
 ### Доступ по ссылкам
 
