@@ -1,5 +1,9 @@
 :80 {
 	encode zstd gzip
+	header Referrer-Policy no-referrer
+	header X-Content-Type-Options nosniff
+	@pages path /add/* /album/*
+	header @pages Cache-Control no-store
 
 	handle /api/* {
 		reverse_proxy backend:8080
