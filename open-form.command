@@ -21,8 +21,11 @@ from uuid import UUID
 HOST, PORT = '127.0.0.1', 48765
 ADDRESS = f'http://{HOST}:{PORT}/'
 FORM = Path(__file__).resolve().with_name('friends-form.html')
+ALBUM = FORM.with_name('album.html')
+PAGES = {'/': FORM, '/album': ALBUM, '/album.html': ALBUM}
 TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
 STORIES_PATH = '/api/stories'
+MEDIA_PATH = re.compile(r'/api/stories/([0-9a-f-]{36})/(photo|voice)')
 STORY_DB = Path.home() / 'Library' / 'Application Support' / 'olyabob' / 'stories.sqlite3'
 MAX_STORY_BODY = 64 * 1024 * 1024
 FORM_HEADER = 'X-Olyabob-Form'
@@ -152,6 +155,32 @@ def store_story(path, story_id, card, photo, voice):
         return 200 if previous == signature else 409
 
 
+def read_stories(path, media):
+    if not path.is_file():
+        return None if media else []
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stories'").fetchone():
+            return None if media else []
+        if media:
+            story_id, kind = media.groups()
+            column = 'photo' if kind == 'photo' else 'voice'
+            row = db.execute(f'SELECT card, {column} FROM stories WHERE id = ?', (story_id,)).fetchone()
+            if not row or row[1] is None:
+                return None
+            info = json.loads(row[0])['photo' if kind == 'photo' else 'audio']
+            return row[1], info['type']
+
+        stories = []
+        for story_id, card in db.execute('SELECT id, card FROM stories ORDER BY created_at, rowid'):
+            story = json.loads(card)
+            story['id'] = story_id
+            story['photo']['url'] = f'{STORIES_PATH}/{story_id}/photo'
+            if story['audio']['kind'] == 'voice':
+                story['audio']['url'] = f'{STORIES_PATH}/{story_id}/voice'
+            stories.append(story)
+        return stories
+
+
 class AlbumHandler(BaseHTTPRequestHandler):
     def local_request(self):
         host = self.headers.get('Host', '')
@@ -160,19 +189,36 @@ class AlbumHandler(BaseHTTPRequestHandler):
         if host not in local_hosts or origin not in (None, 'null', 'http://' + host):
             self.send_error(403)
             return False
-        form_navigation = (self.command == 'GET' and self.path == '/'
+        page_navigation = (self.command == 'GET' and self.path in PAGES
                            and self.headers.get('Sec-Fetch-Mode') == 'navigate'
                            and self.headers.get('Sec-Fetch-Dest') == 'document')
-        if self.headers.get('Sec-Fetch-Site') == 'cross-site' and origin is None and not form_navigation:
+        if self.headers.get('Sec-Fetch-Site') == 'cross-site' and origin is None and not page_navigation:
             self.send_error(403)
             return False
         return True
 
-    def reply(self, status, body=b'', content_type='application/json', *, api=False):
+    def reply(self, status, body=b'', content_type='application/json', *, api=False, media=False):
+        # Safari probes audio with a short byte range before starting playback.
+        byte_range = self.headers.get('Range', '') if media and self.command == 'GET' else ''
+        match = re.fullmatch(r'bytes=(\d{1,20})-(\d{0,20})', byte_range)
+        if match:
+            size = len(body)
+            start = int(match[1])
+            end = min(int(match[2]) if match[2] else size - 1, size - 1)
+            if start > end:
+                status, body, interval = 416, b'', '*'
+            else:
+                status, body, interval = 206, memoryview(body)[start:end + 1], f'{start}-{end}'
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
+        if media:
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Security-Policy', "sandbox; default-src 'none'")
+            self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+            if match:
+                self.send_header('Content-Range', f'bytes {interval}/{size}')
         if self.path == '/' and status == 200:
             self.send_header(FORM_HEADER, '1')
         if api and self.headers.get('Origin') == 'null':
@@ -196,11 +242,31 @@ class AlbumHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_request():
             return
-        if self.path == '/':
+        if self.path in PAGES:
+            page = PAGES[self.path]
             try:
-                self.reply(200, FORM.read_bytes(), 'text/html; charset=utf-8')
+                self.reply(200, page.read_bytes(), 'text/html; charset=utf-8')
             except FileNotFoundError:
                 self.send_error(404)
+            return
+        media = MEDIA_PATH.fullmatch(self.path)
+        if self.path == STORIES_PATH or media:
+            # The standalone form may submit from file://, but reads are local to the album.
+            if (self.headers.get('Origin') == 'null' or
+                    self.headers.get('Sec-Fetch-Site') not in (None, 'none', 'same-origin')):
+                self.send_error(403)
+                return
+            try:
+                data = read_stories(getattr(self.server, 'story_db', STORY_DB), media)
+            except (sqlite3.Error, OSError, ValueError, KeyError):
+                self.reply(503, b'{}')
+                return
+            if not media:
+                self.reply(200, json.dumps(data).encode())
+            elif data is None:
+                self.send_error(404)
+            else:
+                self.reply(200, *data, media=True)
             return
         match = TRACK_PATH.fullmatch(self.path)
         if not match:
@@ -276,7 +342,7 @@ def form_is_running():
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Локальный предпросмотр карточки для Оли')
+    parser = argparse.ArgumentParser(description='Форма для друзей и альбом Оли')
     parser.add_argument('--no-browser', action='store_true', help='Запустить без открытия браузера')
     args = parser.parse_args()
     if not FORM.is_file():
@@ -292,7 +358,8 @@ def main():
             webbrowser.open_new_tab(ADDRESS)
         return
     with server:
-        print(f'Форма доступна по адресу {ADDRESS}', flush=True)
+        print(f'Форма для друзей  {ADDRESS}', flush=True)
+        print(f'Альбом           {ADDRESS}album', flush=True)
         if not args.no_browser:
             print('Оставь это окно открытым, пока заполняешь форму.', flush=True)
             threading.Thread(target=webbrowser.open_new_tab, args=(ADDRESS,), daemon=True).start()

@@ -1,0 +1,36 @@
+/* The album shares the form preview's photo, typography and audio stickers. */
+#preview .back { text-decoration: none }
+.cover-burst {
+  left: 33.3333%;
+  top: 7.619%;
+  width: 56.4103%;
+  aspect-ratio: 220 / 180;
+  background: url("assets/burst.svg") center / contain no-repeat;
+}
+.star {
+  clip-path: none;
+  background: url("assets/star.svg") top center / 95.1% auto no-repeat;
+}
+#preview[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
+#preview[data-tone="blue"] .cover-media::before { background: var(--blue) }
+#preview[data-tone="blue"] #cover-photo {
+  left: 16.1538%;
+  top: 16.6667%;
+  transform: rotate(-2.5deg);
+}
+#preview[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
+#preview[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }
+#preview[data-tone="blue"] .wave-played { stop-color: var(--blue) }
+#audio-badge { min-height: 44px }
+#audio-status { margin: 0 24px 12px; font-size: 15px; line-height: 21px }
+#audio-status:empty { margin: 0 }
+#card-title { font-size: clamp(26px, (100cqw - 48px) / 9, 38px); line-height: 1.158 }
+@media (hover: hover) {
+  #preview .back:hover { text-decoration: underline; text-underline-offset: 3px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #detail { animation: appear .2s ease-out }
+  .cover-badge { transition: translate .18s ease, box-shadow .18s ease }
+  .cover-badge:is(:focus-visible, :hover) { translate: 0 -2px; box-shadow: 0 4px 5px rgb(35 30 37 / 19%) }
+  .cover-badge:active { translate: 0 1px }
+}

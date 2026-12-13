@@ -1,0 +1,166 @@
+:root {
+  --paper: #fff9ed;
+  --ink: #231e25;
+  --blue: #a9deea;
+  --pink: #d97aa8;
+  --yellow: #ffe46a;
+  color: var(--ink);
+  font-family: "Card Golos Text", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body { background: var(--paper) }
+main { container-type: inline-size; min-height: 100svh; background: var(--paper) }
+@media (min-width: 480px) {
+  body { background: #eae6df }
+  main { box-shadow: 0 0 32px rgb(35 30 37 / 6%) }
+}
+#cover, #stories {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  padding: 16px 6.154cqw 28px;
+}
+#cover:focus, #stories:focus, #detail:focus { outline: none }
+#cover a, #stories a { color: inherit; text-decoration: none }
+#cover h1, #stories h1 {
+  margin: 0;
+  font: 500 12.82cqw/1.08 "Card Unbounded", Arial, sans-serif;
+  letter-spacing: -.02em;
+}
+.open-album, .audio-line { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.arrow { flex: none; margin-inline: 3px; filter: brightness(.13) }
+
+#cover { padding-top: 32px }
+#cover h1 span {
+  display: block;
+  margin-bottom: 10px;
+  font: 500 7.18cqw/1.357 "Card Golos Text", Arial, sans-serif;
+  letter-spacing: -.01em;
+}
+#cover figure {
+  display: flex;
+  flex: auto;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 39px;
+  margin: 0;
+  padding-block: 24px 71px;
+}
+.collage {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  flex: none;
+  width: 85.13cqw;
+  aspect-ratio: 332 / 344;
+  background: var(--pink);
+  border-radius: 6px;
+  transform: translateX(-1px) rotate(-2deg);
+}
+/* Scale the original 332 × 344 collage coordinates with its width. */
+.collage::before, .collage > * {
+  position: absolute;
+  --unit: calc(100cqw / 332);
+}
+.collage::before {
+  content: "";
+  inset: 0;
+  background:
+    url("assets/edge.svg") calc(25.1075 * var(--unit)) calc(99.7985 * var(--unit))
+      / calc(271.8405 * var(--unit)) calc(247.5225 * var(--unit)) no-repeat,
+    url("assets/burst.svg") calc(109 * var(--unit)) calc(4 * var(--unit))
+      / calc(209 * var(--unit)) calc(171 * var(--unit)) no-repeat;
+}
+#friends-photo {
+  left: calc(6 * var(--unit));
+  top: calc(6 * var(--unit));
+  width: calc(338.715 * var(--unit));
+  aspect-ratio: 1;
+  filter: grayscale(1) contrast(1.08);
+  --cutout: url("assets/mask.svg") calc(21.7125 * var(--unit)) calc(96.4035 * var(--unit))
+    / calc(266.6295 * var(--unit)) calc(242.3115 * var(--unit)) no-repeat;
+  -webkit-mask: var(--cutout);
+  mask: var(--cutout);
+}
+.collage .spark {
+  left: calc(29 * var(--unit));
+  top: calc(181 * var(--unit));
+  width: calc(31 * var(--unit));
+  aspect-ratio: 1;
+  background: url("assets/star.svg") top center / 95.1% auto no-repeat;
+  transform: rotate(12deg);
+  transform-origin: top left;
+}
+.collage .spark:last-child {
+  left: calc(294 * var(--unit));
+  top: calc(46 * var(--unit));
+  transform: rotate(12deg) scale(.6);
+}
+#cover figcaption { align-self: flex-end; margin-right: 6.667cqw; font-size: 5.641cqw; line-height: 1.364 }
+.open-album {
+  background: var(--blue);
+  border-radius: 12px;
+  padding: 16px;
+  font: 800 16px/22px "Card Manrope", Arial, sans-serif;
+}
+@media (max-height: 780px) {
+  #cover { padding-block: 20px }
+  #cover figure { gap: 20px; padding-block: 16px 30px }
+  .collage { max-width: max(214px, 100svh - 360px) }
+}
+
+#stories .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  font: 800 14px/20px "Card Manrope", Arial, sans-serif;
+  letter-spacing: -.01em;
+}
+#stories h1 { margin: 31px 0 22px; font-size: 9.23cqw; line-height: 1.167 }
+#story-list { padding: 0; margin: 0; list-style: none; border-top: 1px solid rgb(35 30 37 / 25%) }
+#story-list li { border-bottom: 1px solid rgb(35 30 37 / 25%) }
+#story-list a {
+  display: grid;
+  grid-template-columns: 40cqw minmax(0, 1fr);
+  align-items: center;
+  padding-block: 6.667cqw 5.897cqw;
+}
+#story-list li:first-child a { padding-block: 8.462cqw 5.641cqw }
+.print {
+  width: 32.564cqw;
+  aspect-ratio: 127 / 147;
+  margin-left: 1.538cqw;
+  padding: 1.538cqw 1.538cqw 4.615cqw;
+  border-radius: 6px;
+  background: var(--pink);
+  transform: rotate(-3deg);
+}
+li:nth-child(3n+2) .print { background: var(--yellow); transform: rotate(3deg) }
+li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
+.story-photo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 4px }
+.story-copy { display: grid; grid-template-columns: minmax(0, 1fr); padding-bottom: 7px; overflow-wrap: anywhere }
+.sender { font-size: 4.615cqw; line-height: 1.333; font-weight: 500 }
+.title {
+  margin-top: 4px;
+  font: 500 5.385cqw/1.238 "Card Unbounded", Arial, sans-serif;
+  letter-spacing: -.02em;
+  white-space: pre-line;
+}
+.audio-line { margin-top: 14px; font-size: max(12px, 3.59cqw); line-height: 1.429 }
+.audio-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+@media (hover: hover) {
+  .open-album:hover { background: #95d7e6 }
+  #stories .back:hover { text-decoration: underline; text-underline-offset: 3px }
+  #story-list a:hover .print { transform: rotate(0) scale(1.035) }
+  a:hover .arrow { transform: translateX(3px) }
+}
+.open-album:active, #story-list a:active { opacity: .8 }
+@media (prefers-reduced-motion: no-preference) {
+  .print, .arrow { transition: transform .18s ease-out }
+  .open-album { transition: background-color .18s ease-out }
+  #cover, #stories { animation: appear .2s ease-out }
+  @keyframes appear { from { opacity: 0; transform: translateY(4px) } }
+}
