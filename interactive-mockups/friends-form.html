@@ -27,7 +27,15 @@
 [hidden] { display: none !important }
 :root { color-scheme: light; font-family: "Golos Text", Arial, sans-serif; color: #252525 }
 body { margin: 0; background: white }
-main { max-width: 390px; margin: auto }
+main { position: relative; max-width: 390px; margin: auto }
+.watermark {
+  position: absolute;
+  inset: auto 0 7px;
+  color: rgb(35 30 37 / 50%);
+  font: 500 10px/14px "Card Unbounded", Arial, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
 .screen { display: flex; flex-direction: column; min-height: 100svh; padding: 28px 24px; gap: 24px }
 h1 { margin: 0 0 6px; font: 650 34px/1.26 Unbounded, "Golos Text", Arial, sans-serif; letter-spacing: -.045em }
 h1:focus { outline: none }
@@ -441,6 +449,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </figcaption>
       </figure>
     </section>
+    <footer class="watermark">© олл гуд inc.</footer>
   </main>
 <script>
 const byId = id => document.getElementById(id);
