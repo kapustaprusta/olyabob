@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -194,8 +195,7 @@ func mediaType(file io.ReaderAt, voice bool) (string, error) {
 		case "application/ogg":
 			return "audio/ogg", nil
 		}
-		// Safari's audio-only MP4 files can lack an mp4 brand.
-		if n >= 16 && string(buf[4:8]) == "ftyp" && (string(buf[8:12]) == "M4A " || string(buf[8:12]) == "isom") {
+		if safariMP4(buf[:n]) {
 			return "audio/mp4", nil
 		}
 	} else {
@@ -205,4 +205,30 @@ func mediaType(file io.ReaderAt, voice bool) (string, error) {
 		}
 	}
 	return "", ErrUnsupported
+}
+
+// Safari's audio-only recordings can lack an mp4 brand recognized by DetectContentType.
+func safariMP4(data []byte) bool {
+	if len(data) < 16 || string(data[4:8]) != "ftyp" {
+		return false
+	}
+	size := int(binary.BigEndian.Uint32(data[:4]))
+	if size < 16 || size > len(data) || size%4 != 0 {
+		return false
+	}
+	switch string(data[8:12]) {
+	case "M4A ", "isom":
+		return true
+	case "iso5":
+		// WebKit emits an isom-compatible ftyp followed by a moov box.
+		if len(data)-size < 8 || binary.BigEndian.Uint32(data[size:]) < 8 || string(data[size+4:size+8]) != "moov" {
+			return false
+		}
+		for i := 16; i < size; i += 4 {
+			if string(data[i:i+4]) == "isom" {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -85,6 +85,27 @@ func TestMediaTypes(t *testing.T) {
 	}
 }
 
+func TestWebKitRecording(t *testing.T) {
+	// First 40 bytes of a WebKit MediaRecorder audio/mp4 recording.
+	const header = "\x00\x00\x00\x20ftypiso5\x00\x00\x00\x01isomiso5hlsfcmfc\x00\x00\x02\x6cmoov"
+	mime, err := mediaType(strings.NewReader(header), true)
+	require.NoError(t, err)
+	require.Equal(t, "audio/mp4", mime)
+	_, err = mediaType(strings.NewReader(header), false)
+	require.ErrorIs(t, err, ErrUnsupported)
+
+	for name, data := range map[string]string{
+		"truncated ftyp":        header[:24],
+		"truncated moov header": header[:39],
+		"unrelated major brand": strings.Replace(header, "iso5", "avif", 1),
+		"missing isom":          strings.Replace(header, "isom", "abcd", 1),
+		"wrong next box":        strings.Replace(header, "moov", "free", 1),
+	} {
+		_, err := mediaType(strings.NewReader(data), true)
+		require.ErrorIs(t, err, ErrUnsupported, name)
+	}
+}
+
 func TestPalette(t *testing.T) {
 	for i := range 41 {
 		require.Equal(t, i%20, Palette(int64(i+1)))
