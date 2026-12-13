@@ -20,7 +20,7 @@ from uuid import UUID
 
 HOST, PORT = '127.0.0.1', 48765
 ADDRESS = f'http://{HOST}:{PORT}/'
-FORM = Path(__file__).resolve().with_name('Форма для друзей.html')
+FORM = Path(__file__).resolve().with_name('friends-form.html')
 TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
 STORIES_PATH = '/api/stories'
 STORY_DB = Path.home() / 'Library' / 'Application Support' / 'olyabob' / 'stories.sqlite3'
