@@ -15,12 +15,13 @@
     <section id="story" class="screen" aria-labelledby="story-heading">
       <h1 id="story-heading" tabindex="-1">Твоя история</h1>
       <div class="fields">
-        <label>От кого<input id="sender" type="text" placeholder="Лизы" autocomplete="off"></label>
-        <label>Как написать на обложке?<input id="recipient" type="text" placeholder="Ольчику" autocomplete="off"></label>
-        <label>Название истории<input id="title" type="text" placeholder="До первого автобуса"></label>
-        <div><span class="label">Фотография</span>
-          <button type="button" class="upload" id="photo-button">Добавить фото</button>
-          <input type="file" id="photo-file" accept="image/*" hidden>
+        <label>От кого <span class="required" aria-hidden="true">*</span><input id="sender" type="text" placeholder="Лизы" autocomplete="off" required></label>
+        <label>Кому <span class="required" aria-hidden="true">*</span><input id="recipient" type="text" placeholder="Ольчику" autocomplete="off" required></label>
+        <label>Название истории <span class="required" aria-hidden="true">*</span><input id="title" type="text" placeholder="До первого автобуса" required></label>
+        <div>
+          <label for="photo-file">Фотография <span class="required" aria-hidden="true">*</span></label>
+          <button type="button" class="upload" id="photo-button" aria-description="Фотография обязательна">Добавить фото</button>
+          <input type="file" id="photo-file" accept="image/*" required hidden>
         </div>
         <div role="group" aria-labelledby="audio-heading">
           <span class="label" id="audio-heading">Аудио</span>
@@ -51,7 +52,7 @@
             <audio id="voice-replay" preload="metadata" hidden></audio>
           </div>
         </div>
-        <label>Текст поздравления<textarea id="message" rows="7" placeholder="Здесь можно оставить поздравление, теплые слова или просто вспомнить моменты, которые у тебя ассоциируются с Олей" data-example="Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!"></textarea></label>
+        <label>Текст поздравления <span class="required" aria-hidden="true">*</span><textarea id="message" rows="7" required placeholder="Здесь можно оставить поздравление, теплые слова или просто вспомнить моменты, которые у тебя ассоциируются с Олей" data-example="Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!"></textarea></label>
       </div>
       <button type="button" class="primary" id="preview-button" disabled>Предпросмотр <span aria-hidden="true">→</span></button>
     </section>

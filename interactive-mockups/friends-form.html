@@ -33,6 +33,7 @@ h1 { margin: 0 0 6px; font: 650 34px/1.26 Unbounded, "Golos Text", Arial, sans-s
 h1:focus { outline: none }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px }
 label, .label { display: block; font-size: 14px; font-weight: 500; line-height: 18px }
+.required { color: #b4234a; font-weight: 700 }
 input:not([type=file]), textarea, .upload { display: block; width: 100%; margin-top: 6px; padding: 9px 13px; border: 1px solid #999; border-radius: 10px; background: white; color: #252525; font: 400 16px/21px "Golos Text", Arial, sans-serif; min-height: 42px }
 textarea { min-height: 168px; resize: vertical }
 input::placeholder, textarea::placeholder { color: #757575; opacity: 1 }
@@ -348,12 +349,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <section id="story" class="screen" aria-labelledby="story-heading">
       <h1 id="story-heading" tabindex="-1">Твоя история</h1>
       <div class="fields">
-        <label>От кого<input id="sender" type="text" placeholder="Лизы" autocomplete="off"></label>
-        <label>Как написать на обложке?<input id="recipient" type="text" placeholder="Ольчику" autocomplete="off"></label>
-        <label>Название истории<input id="title" type="text" placeholder="До первого автобуса"></label>
-        <div><span class="label">Фотография</span>
-          <button type="button" class="upload" id="photo-button">Добавить фото</button>
-          <input type="file" id="photo-file" accept="image/*" hidden>
+        <label>От кого <span class="required" aria-hidden="true">*</span><input id="sender" type="text" placeholder="Лизы" autocomplete="off" required></label>
+        <label>Кому <span class="required" aria-hidden="true">*</span><input id="recipient" type="text" placeholder="Ольчику" autocomplete="off" required></label>
+        <label>Название истории <span class="required" aria-hidden="true">*</span><input id="title" type="text" placeholder="До первого автобуса" required></label>
+        <div>
+          <label for="photo-file">Фотография <span class="required" aria-hidden="true">*</span></label>
+          <button type="button" class="upload" id="photo-button" aria-description="Фотография обязательна">Добавить фото</button>
+          <input type="file" id="photo-file" accept="image/*" required hidden>
         </div>
         <div role="group" aria-labelledby="audio-heading">
           <span class="label" id="audio-heading">Аудио</span>
@@ -384,7 +386,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <audio id="voice-replay" preload="metadata" hidden></audio>
           </div>
         </div>
-        <label>Текст поздравления<textarea id="message" rows="7" placeholder="Здесь можно оставить поздравление, теплые слова или просто вспомнить моменты, которые у тебя ассоциируются с Олей" data-example="Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!"></textarea></label>
+        <label>Текст поздравления <span class="required" aria-hidden="true">*</span><textarea id="message" rows="7" required placeholder="Здесь можно оставить поздравление, теплые слова или просто вспомнить моменты, которые у тебя ассоциируются с Олей" data-example="Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!"></textarea></label>
       </div>
       <button type="button" class="primary" id="preview-button" disabled>Предпросмотр <span aria-hidden="true">→</span></button>
     </section>
@@ -454,6 +456,7 @@ const sender = byId('sender');
 const recipient = byId('recipient');
 const title = byId('title');
 const message = byId('message');
+const requiredTextFields = [sender, recipient, title, message];
 const song = byId('song');
 const photoFile = byId('photo-file');
 const fillExample = byId('fill-example');
@@ -494,9 +497,10 @@ if (!recordingSupported) {
   recordStatus.textContent = 'Запись недоступна в этом браузере. Можно добавить песню.';
 }
 
-for (const field of [sender, recipient, title, message, song]) {
+for (const field of [...requiredTextFields, song]) {
   field.addEventListener('focus', () => field.classList.toggle('just-focused', field.value === ''));
   field.addEventListener('input', () => field.classList.remove('just-focused'));
+  field.addEventListener('input', updatePreviewButton);
   field.addEventListener('blur', () => field.classList.remove('just-focused'));
 }
 
@@ -630,6 +634,12 @@ async function showSong(url) {
   }
 }
 
+function updatePreviewButton() {
+  const missingText = requiredTextFields.some(field => !field.value.trim());
+  const invalidSong = audioKind === 'song' && song.value.trim() !== '' && !songUrl();
+  previewButton.disabled = missingText || !photoUrl || Boolean(capture) || invalidSong;
+}
+
 function updateAudio() {
   const music = audioKind === 'song';
   const active = capture?.recorder;
@@ -654,7 +664,7 @@ function updateAudio() {
   }
   byId('song-panel').hidden = !music;
   byId('voice-panel').hidden = music;
-  previewButton.disabled = !photoUrl || Boolean(capture) || (music ? !songUrl() : !voiceUrl);
+  updatePreviewButton();
 }
 
 backToStory.onclick = () => {
@@ -672,13 +682,12 @@ byId('choose-voice').onclick = () => {
   audioKind = 'voice';
   updateAudio();
 };
-song.addEventListener('input', updateAudio);
 byId('photo-button').onclick = () => photoFile.click();
 photoFile.onchange = () => {
   const file = photoFile.files[0];
   if (!file) return;
   setPhoto(URL.createObjectURL(file));
-  updateAudio();
+  updatePreviewButton();
 };
 
 function setPhoto(url) {
@@ -791,7 +800,7 @@ function setRecording(url, levels, seconds = 0) {
 }
 
 fillExample.onclick = () => {
-  for (const field of [sender, recipient, title, message]) {
+  for (const field of requiredTextFields) {
     if (!field.value.trim()) field.value = field.dataset.example ?? field.placeholder;
   }
   if (!photoUrl) setPhoto(fillExample.dataset.photo);
@@ -1008,7 +1017,7 @@ for (const event of ['loadedmetadata', 'durationchange', 'seeked', 'timeupdate']
 function clearPreviewAudio() {
   metadataRequest?.abort();
   metadataRequest = null;
-  songBadge.hidden = true;
+  songBadge.hidden = audioBadge.hidden = true;
   songBadge.removeAttribute('href');
   cancelAnimationFrame(coverAnimation);
   coverHasPlayed = false;
@@ -1046,13 +1055,12 @@ previewButton.onclick = () => {
   displayText('caption', [to, signature].filter(Boolean).join(' '));
   displayText('card-title', title.value.trim());
   displayText('card-message', message.value.trim());
-  const music = audioKind === 'song';
-  audioBadge.hidden = music;
   show(preview);
   fitCaption();
-  if (music) {
+  if (audioKind === 'song') {
     showSong(songUrl());
-  } else {
+  } else if (voiceUrl) {
+    audioBadge.hidden = false;
     coverVoice.src = voiceUrl;
     coverWavePath.setAttribute('d', savedCoverWave);
     coverTime.hidden = false;
@@ -1082,10 +1090,10 @@ async function encodeMedia(source) {
 }
 
 function submissionForCurrentStory() {
+  const audio = audioKind === 'song' ? song.value.trim() : voiceUrl;
   const draft = {
     sender: sender.value.trim(), recipient: recipient.value.trim(), title: title.value.trim(),
-    message: message.value.trim(), photo: photoUrl, audioKind,
-    audio: audioKind === 'song' ? song.value.trim() : voiceUrl,
+    message: message.value.trim(), photo: photoUrl, audioKind: audio ? audioKind : null, audio,
     duration: audioKind === 'voice' ? recordedSeconds : 0,
   };
   if (!submission || Object.keys(draft).some(key => draft[key] !== submission.draft[key])) {
@@ -1096,11 +1104,11 @@ function submissionForCurrentStory() {
 
 async function encodeStory({id, draft}) {
   const {sender, recipient, title, message} = draft;
-  let audio;
+  let audio = null;
   if (draft.audioKind === 'song') {
     const track = songReference(new URL(draft.audio));
     audio = {kind: 'song', url: draft.audio, ...songMetadata.get(track.key)};
-  } else {
+  } else if (draft.audioKind === 'voice') {
     audio = {kind: 'voice', duration: draft.duration, ...await encodeMedia(draft.audio)};
   }
   return JSON.stringify({id, sender, recipient, title, message, photo: await encodeMedia(draft.photo), audio});

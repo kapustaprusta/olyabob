@@ -11,6 +11,7 @@ const sender = byId('sender');
 const recipient = byId('recipient');
 const title = byId('title');
 const message = byId('message');
+const requiredTextFields = [sender, recipient, title, message];
 const song = byId('song');
 const photoFile = byId('photo-file');
 const fillExample = byId('fill-example');
@@ -51,9 +52,10 @@ if (!recordingSupported) {
   recordStatus.textContent = 'Запись недоступна в этом браузере. Можно добавить песню.';
 }
 
-for (const field of [sender, recipient, title, message, song]) {
+for (const field of [...requiredTextFields, song]) {
   field.addEventListener('focus', () => field.classList.toggle('just-focused', field.value === ''));
   field.addEventListener('input', () => field.classList.remove('just-focused'));
+  field.addEventListener('input', updatePreviewButton);
   field.addEventListener('blur', () => field.classList.remove('just-focused'));
 }
 
@@ -187,6 +189,12 @@ async function showSong(url) {
   }
 }
 
+function updatePreviewButton() {
+  const missingText = requiredTextFields.some(field => !field.value.trim());
+  const invalidSong = audioKind === 'song' && song.value.trim() !== '' && !songUrl();
+  previewButton.disabled = missingText || !photoUrl || Boolean(capture) || invalidSong;
+}
+
 function updateAudio() {
   const music = audioKind === 'song';
   const active = capture?.recorder;
@@ -211,7 +219,7 @@ function updateAudio() {
   }
   byId('song-panel').hidden = !music;
   byId('voice-panel').hidden = music;
-  previewButton.disabled = !photoUrl || Boolean(capture) || (music ? !songUrl() : !voiceUrl);
+  updatePreviewButton();
 }
 
 backToStory.onclick = () => {
@@ -229,13 +237,12 @@ byId('choose-voice').onclick = () => {
   audioKind = 'voice';
   updateAudio();
 };
-song.addEventListener('input', updateAudio);
 byId('photo-button').onclick = () => photoFile.click();
 photoFile.onchange = () => {
   const file = photoFile.files[0];
   if (!file) return;
   setPhoto(URL.createObjectURL(file));
-  updateAudio();
+  updatePreviewButton();
 };
 
 function setPhoto(url) {
@@ -348,7 +355,7 @@ function setRecording(url, levels, seconds = 0) {
 }
 
 fillExample.onclick = () => {
-  for (const field of [sender, recipient, title, message]) {
+  for (const field of requiredTextFields) {
     if (!field.value.trim()) field.value = field.dataset.example ?? field.placeholder;
   }
   if (!photoUrl) setPhoto(fillExample.dataset.photo);
@@ -565,7 +572,7 @@ for (const event of ['loadedmetadata', 'durationchange', 'seeked', 'timeupdate']
 function clearPreviewAudio() {
   metadataRequest?.abort();
   metadataRequest = null;
-  songBadge.hidden = true;
+  songBadge.hidden = audioBadge.hidden = true;
   songBadge.removeAttribute('href');
   cancelAnimationFrame(coverAnimation);
   coverHasPlayed = false;
@@ -603,13 +610,12 @@ previewButton.onclick = () => {
   displayText('caption', [to, signature].filter(Boolean).join(' '));
   displayText('card-title', title.value.trim());
   displayText('card-message', message.value.trim());
-  const music = audioKind === 'song';
-  audioBadge.hidden = music;
   show(preview);
   fitCaption();
-  if (music) {
+  if (audioKind === 'song') {
     showSong(songUrl());
-  } else {
+  } else if (voiceUrl) {
+    audioBadge.hidden = false;
     coverVoice.src = voiceUrl;
     coverWavePath.setAttribute('d', savedCoverWave);
     coverTime.hidden = false;
@@ -639,10 +645,10 @@ async function encodeMedia(source) {
 }
 
 function submissionForCurrentStory() {
+  const audio = audioKind === 'song' ? song.value.trim() : voiceUrl;
   const draft = {
     sender: sender.value.trim(), recipient: recipient.value.trim(), title: title.value.trim(),
-    message: message.value.trim(), photo: photoUrl, audioKind,
-    audio: audioKind === 'song' ? song.value.trim() : voiceUrl,
+    message: message.value.trim(), photo: photoUrl, audioKind: audio ? audioKind : null, audio,
     duration: audioKind === 'voice' ? recordedSeconds : 0,
   };
   if (!submission || Object.keys(draft).some(key => draft[key] !== submission.draft[key])) {
@@ -653,11 +659,11 @@ function submissionForCurrentStory() {
 
 async function encodeStory({id, draft}) {
   const {sender, recipient, title, message} = draft;
-  let audio;
+  let audio = null;
   if (draft.audioKind === 'song') {
     const track = songReference(new URL(draft.audio));
     audio = {kind: 'song', url: draft.audio, ...songMetadata.get(track.key)};
-  } else {
+  } else if (draft.audioKind === 'voice') {
     audio = {kind: 'voice', duration: draft.duration, ...await encodeMedia(draft.audio)};
   }
   return JSON.stringify({id, sender, recipient, title, message, photo: await encodeMedia(draft.photo), audio});

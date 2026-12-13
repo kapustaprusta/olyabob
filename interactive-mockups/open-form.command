@@ -97,14 +97,18 @@ def parse_story(data):
     if not isinstance(data, dict) or not isinstance(data.get('id'), str):
         raise ValueError('Missing identifier')
     story_id = str(UUID(data['id']))
-    fields = {key: data.get(key, '') for key in ('sender', 'recipient', 'title', 'message')}
+    fields = {key: data.get(key) for key in ('sender', 'recipient', 'title', 'message')}
     audio = data.get('audio')
-    if not all(isinstance(value, str) for value in fields.values()) or not isinstance(audio, dict):
+    if not all(isinstance(value, str) and value.strip() for value in fields.values()):
         raise ValueError('Invalid story')
     photo_type, photo = attachment(data.get('photo'), 'image')
     fields['photo'] = {'type': photo_type}
     voice = None
-    if audio.get('kind') == 'song':
+    if audio is None:
+        fields['audio'] = None
+    elif not isinstance(audio, dict):
+        raise ValueError('Invalid audio')
+    elif audio.get('kind') == 'song':
         if any(key in audio for key in ('data', 'type', 'duration', 'example')):
             raise ValueError('Expected only one audio attachment')
         url = audio.get('url')
@@ -176,7 +180,7 @@ def read_stories(path, media):
             story = json.loads(card)
             story['id'] = story_id
             story['photo']['url'] = f'{STORIES_PATH}/{story_id}/photo'
-            if story['audio']['kind'] == 'voice':
+            if story['audio'] and story['audio']['kind'] == 'voice':
                 story['audio']['url'] = f'{STORIES_PATH}/{story_id}/voice'
             stories.append(story)
         return stories

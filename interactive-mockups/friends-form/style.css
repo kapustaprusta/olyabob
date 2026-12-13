@@ -26,6 +26,7 @@ h1 { margin: 0 0 6px; font: 650 34px/1.26 Unbounded, "Golos Text", Arial, sans-s
 h1:focus { outline: none }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px }
 label, .label { display: block; font-size: 14px; font-weight: 500; line-height: 18px }
+.required { color: #b4234a; font-weight: 700 }
 input:not([type=file]), textarea, .upload { display: block; width: 100%; margin-top: 6px; padding: 9px 13px; border: 1px solid #999; border-radius: 10px; background: white; color: #252525; font: 400 16px/21px "Golos Text", Arial, sans-serif; min-height: 42px }
 textarea { min-height: 168px; resize: vertical }
 input::placeholder, textarea::placeholder { color: #757575; opacity: 1 }

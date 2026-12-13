@@ -36,6 +36,7 @@ function storyRow(story, index) {
   sender.hidden = !sender.textContent;
   row.querySelector('.title').textContent = story.listTitle || story.title?.trim() || 'История ' + (index + 1);
   const audio = story.audio;
+  if (!audio) return row;
   row.querySelector('.audio-label').textContent = audio.kind === 'voice'
     ? 'Голосовушка · ' + formatDuration(audio.duration)
     : ['Песня', songTitle(audio)].filter(Boolean).join(' · ');
