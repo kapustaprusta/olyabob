@@ -113,6 +113,19 @@ test('песня и смена палитры между предпросмот�
   expect(attempts[1].has('voice')).toBe(false)
 })
 
+test('при отказе в доступе к микрофону форма предлагает добавить ссылку на песню', async ({ page }) => {
+  await page.context().grantPermissions([])
+  await page.goto('/add/demo')
+  await page.locator('#choose-voice').click()
+  await page.getByRole('button', { name: 'Начать запись' }).click()
+  const hint = page.locator('#record-status')
+  await expect(hint).toHaveText('Разреши доступ к микрофону в настройках браузера или добавь ссылку на песню.')
+  await expect(hint).toHaveCSS('color', 'rgb(180, 35, 74)')
+  await page.locator('#choose-song').click()
+  await expect(hint).toBeHidden()
+  await expect(page.getByLabel('Ссылка на песню')).toBeVisible()
+})
+
 test('запись голоса, прослушивание и отправка', async ({ page }) => {
   await page.addInitScript(() => {
     // A generated tone exercises the browser MediaRecorder without using the user's microphone.
