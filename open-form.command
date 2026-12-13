@@ -21,6 +21,7 @@ from uuid import UUID
 HOST, PORT = '127.0.0.1', 48765
 ADDRESS = f'http://{HOST}:{PORT}/'
 FORM = Path(__file__).resolve().with_name('friends-form.html')
+FORM_ASSETS = FORM.parent / 'interactive-mockups' / 'friends-form'
 ALBUM = FORM.with_name('album.html')
 PAGES = {'/': FORM, '/album': ALBUM, '/album.html': ALBUM}
 TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
@@ -77,7 +78,7 @@ def attachment(value, media):
         if 'data' in value or 'type' in value:
             raise ValueError('Conflicting attachment sources')
         filename, mime = ('example-photo.jpg', 'image/jpeg') if media == 'image' else ('example-voice.m4a', 'audio/mp4')
-        return mime, (FORM.with_suffix('') / filename).read_bytes()
+        return mime, (FORM_ASSETS / filename).read_bytes()
 
     mime = value.get('type')
     if not isinstance(mime, str) or len(mime) > 255 or not mime.isascii() or not mime.isprintable():

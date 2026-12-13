@@ -1,12 +1,12 @@
 @font-face {
   font-family: Unbounded;
-  src: url('../../friends-form/fonts/unbounded.woff') format('woff');
+  src: url('../../interactive-mockups/friends-form/fonts/unbounded.woff') format('woff');
   font-display: swap;
 }
 
 @font-face {
   font-family: Golos;
-  src: url('../../friends-form/fonts/golos-text.woff') format('woff');
+  src: url('../../interactive-mockups/friends-form/fonts/golos-text.woff') format('woff');
   font-display: swap;
 }
 

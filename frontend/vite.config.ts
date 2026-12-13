@@ -9,7 +9,7 @@ export default defineConfig({
   },
   server: {
     proxy: { '/api': process.env.API_ORIGIN ?? 'http://127.0.0.1:8080' },
-    fs: { allow: ['.', '../friends-form/fonts'] },
+    fs: { allow: ['.', '../interactive-mockups/friends-form/fonts'] },
   },
   plugins: [{
     name: 'album-pages',

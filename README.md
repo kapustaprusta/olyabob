@@ -2,7 +2,7 @@
 
 Альбом ко дню рождения Оли. Друзья могут добавить фотографию, поздравление и песню или голосовое сообщение.
 
-[Макеты в Figma](https://www.figma.com/design/EA7rXNatY3QtFVQA5mDKaA/olyabob?node-id=36-83) · [Форма для друзей](./friends-form.html) · [Исходники формы](./friends-form/)
+[Макеты в Figma](https://www.figma.com/design/EA7rXNatY3QtFVQA5mDKaA/olyabob?node-id=36-83) · [Форма для друзей](./friends-form.html) · [Исходники формы](./interactive-mockups/friends-form/)
 
 ## Локальный запуск через Podman
 
@@ -93,7 +93,7 @@ npm run dev
 
 Скачай [album.html](./album.html) и открой его в браузере. Внутри три примера поздравлений с фотографиями, ссылками на песни и голосовым сообщением. Для демо голос синтезирован.
 
-Чтобы пересобрать файл из [исходников альбома](./album/), выполни в корне проекта `python3 album/build.py`.
+Чтобы пересобрать файл из [исходников альбома](./interactive-mockups/album/), выполни в корне проекта `python3 interactive-mockups/album/build.py`.
 
 ### Запуск на Mac
 

@@ -1,8 +1,10 @@
 *
 !Caddyfile
-!friends-form/
-friends-form/*
-!friends-form/fonts/
+!interactive-mockups/
+interactive-mockups/*
+!interactive-mockups/friends-form/
+interactive-mockups/friends-form/*
+!interactive-mockups/friends-form/fonts/
 !frontend/
 frontend/node_modules
 frontend/dist
