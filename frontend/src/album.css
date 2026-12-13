@@ -8,7 +8,7 @@
   -webkit-font-smoothing: antialiased;
 }
 body { background: var(--paper) }
-main { min-height: 100svh; background: var(--paper) }
+main { background: var(--paper) }
 @media (min-width: 480px) {
   body { background: #eae6df }
   main { box-shadow: 0 0 32px rgb(35 30 37 / 6%) }
@@ -107,8 +107,8 @@ main { min-height: 100svh; background: var(--paper) }
   font: 800 16px/22px "Manrope", Arial, sans-serif;
 }
 @media (max-height: 780px) {
-  #cover { padding-block: 20px }
-  #cover figure { gap: 20px; padding-block: 16px 30px }
+  #cover { padding-top: 20px }
+  #cover figure { gap: 20px; padding-block: 16px 22px }
   .collage { max-width: max(214px, 100svh - 360px) }
 }
 

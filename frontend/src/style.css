@@ -30,7 +30,15 @@
 [hidden] { display: none !important }
 :root { color-scheme: light; font-family: "Golos Text", Arial, sans-serif; color: #252525 }
 body { margin: 0; background: white }
-main { container-type: inline-size; max-width: 390px; margin: auto }
+main { position: relative; container-type: inline-size; max-width: 390px; min-height: 100svh; margin: auto }
+.watermark {
+  position: absolute;
+  inset: auto 0 7px;
+  color: rgb(35 30 37 / 50%);
+  font: 500 10px/14px "Unbounded", Arial, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
 .screen { display: flex; flex-direction: column; min-height: 100svh; padding: 28px 24px; gap: 24px }
 h1 { margin: 0 0 6px; font: 600 34px/43px Unbounded, "Golos Text", Arial, sans-serif; letter-spacing: -.045em }
 h1:focus { outline: none }
