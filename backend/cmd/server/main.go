@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kapustaprusta/olyabob/backend/internal/api"
-	"github.com/kapustaprusta/olyabob/backend/internal/db"
+	"github.com/kapustaprusta/olyabob/backend/internal/story"
 	"github.com/kapustaprusta/olyabob/backend/migrations"
 )
 
@@ -39,6 +39,23 @@ func run() error {
 	}
 	defer pool.Close()
 
+	dir := os.Getenv("MEDIA_DIR")
+	if dir == "" {
+		return errors.New("MEDIA_DIR is required")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("create media directory: %w", err)
+	}
+	media, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open media directory: %w", err)
+	}
+	defer media.Close()
+	handler, err := api.New(story.New(pool, media), os.Getenv("ADD_KEY"), os.Getenv("ALBUM_KEY"))
+	if err != nil {
+		return err
+	}
+
 	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
 	err = migrations.Up(startup, pool)
 	cancel()
@@ -52,7 +69,8 @@ func run() error {
 	}
 	server := http.Server{
 		Addr:              addr,
-		Handler:           api.New(db.New(pool).CheckStories),
+		Handler:           handler,
+		ReadTimeout:       2 * time.Minute,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

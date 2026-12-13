@@ -1,0 +1,208 @@
+package story
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"mime/multipart"
+	"net/http"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/kapustaprusta/olyabob/backend/internal/db"
+)
+
+type Service struct {
+	*db.Queries
+	pool  *pgxpool.Pool
+	media *os.Root
+}
+
+func New(pool *pgxpool.Pool, media *os.Root) *Service {
+	return &Service{Queries: db.New(pool), pool: pool, media: media}
+}
+
+type Receipt struct {
+	ID      string `json:"id"`
+	Palette int    `json:"palette"`
+}
+
+func Palette(number int64) int {
+	return int((number - 1) % paletteCount)
+}
+
+func (s *Service) Preview(ctx context.Context) (int, error) {
+	number, err := s.NextStoryNumber(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return Palette(number), nil
+}
+
+// Submit keeps each upload private until the database transaction commits.
+// Concurrent requests for the same ID never write to each other's files.
+func (s *Service) Submit(ctx context.Context, form *multipart.Form) (Receipt, bool, error) {
+	p, err := parseForm(form)
+	if err != nil {
+		return Receipt{}, false, err
+	}
+	id := p.ID.String()
+	dir := rand.Text()
+	if err := s.media.Mkdir(dir, 0700); err != nil {
+		return Receipt{}, false, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			s.media.RemoveAll(dir)
+		}
+	}()
+
+	// Hash normalized fields before assigning random paths, then one fixed-size
+	// digest per attachment. Multipart boundaries and filenames can change on retry.
+	signature := sha256.New()
+	if err := json.NewEncoder(signature).Encode(p.CreateStoryParams); err != nil {
+		return Receipt{}, false, err
+	}
+	p.PhotoPath = dir + "/photo"
+	if err := s.saveFile(p.PhotoPath, form.File["photo"][0], false, signature); err != nil {
+		return Receipt{}, false, err
+	}
+	if p.VoiceDurationMs.Valid {
+		p.VoicePath = pgtype.Text{String: dir + "/voice", Valid: true}
+		if err := s.saveFile(p.VoicePath.String, form.File["voice"][0], true, signature); err != nil {
+			return Receipt{}, false, err
+		}
+	}
+	p.Signature = signature.Sum(nil)
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Receipt{}, false, err
+	}
+	defer tx.Rollback(context.Background())
+	queries := s.Queries.WithTx(tx)
+	// Readers may still preview during this short, serialized write. A rolled
+	// back insert never reserves a number and a retry keeps the original color.
+	if err := queries.LockStories(ctx); err != nil {
+		return Receipt{}, false, err
+	}
+	previous, err := queries.StorySignature(ctx, p.ID)
+	if err == nil {
+		if !bytes.Equal(previous.Signature, p.Signature) {
+			return Receipt{}, false, ErrConflict
+		}
+		return Receipt{id, Palette(previous.StoryNumber)}, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Receipt{}, false, err
+	}
+	p.StoryNumber, err = queries.NextStoryNumber(ctx)
+	if err != nil {
+		return Receipt{}, false, err
+	}
+	receipt := Receipt{id, Palette(p.StoryNumber)}
+	if p.preview != nil && *p.preview != receipt.Palette {
+		return receipt, false, ErrPaletteChanged
+	}
+	if err := queries.CreateStory(ctx, p.CreateStoryParams); err != nil {
+		return Receipt{}, false, err
+	}
+	// A lost connection during COMMIT may mean the row is already visible.
+	// In that case preserve its files, even if the client must retry.
+	err = tx.Commit(ctx)
+	keep = !errors.Is(err, pgx.ErrTxCommitRollback)
+	return receipt, err == nil, err
+}
+
+func (s *Service) saveFile(path string, header *multipart.FileHeader, voice bool, signature io.Writer) error {
+	src, err := header.Open()
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if _, err := mediaType(src, voice); err != nil {
+		return err
+	}
+	dst, err := s.media.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer dst.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(dst, digest), src); err != nil {
+		return err
+	}
+	if err := dst.Sync(); err != nil {
+		return err
+	}
+	_, err = signature.Write(digest.Sum(nil))
+	return err
+}
+
+func (s *Service) OpenMedia(ctx context.Context, rawID, kind string) (*os.File, string, error) {
+	var id pgtype.UUID
+	if id.Scan(rawID) != nil || id.String() != rawID || (kind != "photo" && kind != "voice") {
+		return nil, "", fs.ErrNotExist
+	}
+	files, err := s.StoryFiles(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", fs.ErrNotExist
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	path := files.PhotoPath
+	if kind == "voice" {
+		if !files.VoicePath.Valid {
+			return nil, "", fs.ErrNotExist
+		}
+		path = files.VoicePath.String
+	}
+	f, err := s.media.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	mime, err := mediaType(f, kind == "voice")
+	if err != nil {
+		f.Close()
+		return nil, "", err
+	}
+	return f, mime, nil
+}
+
+func mediaType(file io.ReaderAt, voice bool) (string, error) {
+	var buf [512]byte
+	n, err := file.ReadAt(buf[:], 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	mime := http.DetectContentType(buf[:n])
+	if voice {
+		switch mime {
+		case "video/webm":
+			return "audio/webm", nil
+		case "video/mp4":
+			return "audio/mp4", nil
+		case "application/ogg":
+			return "audio/ogg", nil
+		}
+		// Safari's audio-only MP4 files can lack an mp4 brand.
+		if n >= 16 && string(buf[4:8]) == "ftyp" && (string(buf[8:12]) == "M4A " || string(buf[8:12]) == "isom") {
+			return "audio/mp4", nil
+		}
+	} else {
+		switch mime {
+		case "image/jpeg", "image/gif", "image/png", "image/webp":
+			return mime, nil
+		}
+	}
+	return "", ErrUnsupported
+}
