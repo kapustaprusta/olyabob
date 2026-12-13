@@ -13,7 +13,11 @@ services:
     build: ./backend
     environment:
       HTTP_ADDR: ":8080"
+      ADD_KEY: "${ADD_KEY-demo}"
+      ALBUM_KEY: "${ALBUM_KEY-olya}"
       DATABASE_URL: postgres://olyabob:${POSTGRES_PASSWORD:-olyabob-local}@postgres:5432/olyabob?sslmode=disable
+    volumes:
+      - media_data:/data/media
     depends_on:
       postgres:
         condition: service_healthy
@@ -41,3 +45,4 @@ services:
 
 volumes:
   postgres_data:
+  media_data:
