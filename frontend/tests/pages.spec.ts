@@ -299,3 +299,45 @@ test('цвет списка и карточки определяется пал�
   await page.getByText('К обложке').click()
   await expect(page.locator('#cover')).toBeVisible()
 })
+
+test('ссылки назад остаются сверху при прокрутке, а список сохраняет позицию', async ({ page }) => {
+  const records = Array.from({ length: 14 }, (_, i) => ({
+    ...fields, id: String(i), palette: i, message: fields.message.repeat(100), photo: { url: '/photo' }, audio: null,
+  }))
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.goto('/album/olya#stories')
+
+  async function waitForPage(selector: string) {
+    const section = page.locator(selector)
+    await expect(section).toBeVisible()
+    await section.evaluate(async el => {
+      await Promise.all([document.fonts.ready, ...el.getAnimations().map(animation => animation.finished)])
+    })
+  }
+
+  async function clickBack(name: string) {
+    const link = page.getByRole('link', { name })
+    await expect(link).toBeInViewport({ ratio: 1 })
+    const { x, y, width, height } = (await link.boundingBox())!
+    expect(y).toBeLessThan(height)
+    // Click at the visible position so Playwright cannot scroll the link into view.
+    await page.mouse.click(x + width / 2, y + height / 2)
+  }
+
+  const row = page.locator('#story-list a').nth(7)
+  await waitForPage('#stories')
+  await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  const top = await page.evaluate(() => window.scrollY)
+  expect(top).toBeGreaterThan(0)
+  await row.click()
+  await waitForPage('#detail')
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await expect(page.locator('#card-title')).not.toBeInViewport()
+  await clickBack('К поздравлениям')
+  await waitForPage('#stories')
+  await expect(row).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top)
+  await clickBack('К обложке')
+  await expect(page.locator('#cover')).toBeVisible()
+})

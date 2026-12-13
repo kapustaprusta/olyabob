@@ -14,10 +14,11 @@ main { min-height: 100svh; background: var(--paper) }
   main { box-shadow: 0 0 32px rgb(35 30 37 / 6%) }
 }
 #cover, #stories {
+  --gutter: 6.154cqw;
   display: flex;
   flex-direction: column;
   min-height: 100svh;
-  padding: 16px 6.154cqw 28px;
+  padding: 0 var(--gutter) 28px;
 }
 #cover:focus, #stories:focus, #detail:focus { outline: none }
 #cover a, #stories a { color: inherit; text-decoration: none }
@@ -111,6 +112,20 @@ main { min-height: 100svh; background: var(--paper) }
   .collage { max-width: max(214px, 100svh - 360px) }
 }
 
+#detail #preview { padding-top: 0 }
+.back-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  padding-top: 16px;
+  background: var(--paper);
+}
+#stories .back-bar {
+  margin-inline: calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
+}
+#story-list a, #detail .cover-badge { scroll-margin-top: 64px }
 #stories .back {
   display: inline-flex;
   align-items: center;

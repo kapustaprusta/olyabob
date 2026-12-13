@@ -30,10 +30,12 @@
     </section>
 
     <section id="stories" aria-labelledby="stories-heading" tabindex="-1" hidden>
-      <a class="back" href="#cover">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        К обложке
-      </a>
+      <header class="back-bar">
+        <a class="back" href="#cover">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          К обложке
+        </a>
+      </header>
       <h1 id="stories-heading">Поздравления</h1>
       <p id="empty" hidden>Здесь появятся поздравления от друзей.</p>
       <ul id="story-list" role="list"></ul>
@@ -41,10 +43,12 @@
 
     <section id="detail" tabindex="-1" hidden>
       <div id="preview" class="screen">
-        <a class="back" href="#stories">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          К поздравлениям
-        </a>
+        <header class="back-bar">
+          <a class="back" href="#stories">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            К поздравлениям
+          </a>
+        </header>
         <article id="card"></article>
       </div>
     </section>
