@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+import argparse
+import base64
+import errno
+import hashlib
+import json
+import math
+import os
+import re
+import sqlite3
+import threading
+import webbrowser
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+
+HOST, PORT = '127.0.0.1', 48765
+ADDRESS = f'http://{HOST}:{PORT}/'
+FORM = Path(__file__).resolve().with_name('Форма для друзей.html')
+TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
+STORIES_PATH = '/api/stories'
+STORY_DB = Path.home() / 'Library' / 'Application Support' / 'olyabob' / 'stories.sqlite3'
+MAX_STORY_BODY = 64 * 1024 * 1024
+FORM_HEADER = 'X-Olyabob-Form'
+
+
+def fetch_track(track_id):
+    canonical_id = track_id.lstrip('0') or '0'
+    connection = HTTPSConnection('api.music.yandex.ru', timeout=4)
+    try:
+        connection.request('GET', '/tracks/v2/tracks/' + canonical_id,
+                           headers={'Accept': 'application/json'})
+        with connection.getresponse() as response:
+            if response.status in (400, 404, 410):
+                return 404, {}
+            if response.status != 200:
+                return 502, {}
+            raw = response.read(256 * 1024 + 1)
+            if len(raw) > 256 * 1024:
+                return 502, {}
+            track = json.loads(raw)
+    except (OSError, HTTPException, ValueError):
+        return 502, {}
+    finally:
+        connection.close()
+
+    if not isinstance(track, dict) or str(track.get('id')) != canonical_id:
+        return 502, {}
+    title = track.get('title')
+    if not isinstance(title, str) or not title.strip():
+        return 502, {}
+    title = title.strip()
+    version = track.get('version')
+    if isinstance(version, str) and version.strip() and version.strip().casefold() not in title.casefold():
+        title += ' (' + version.strip() + ')'
+    artists = track.get('artists')
+    names = []
+    if isinstance(artists, list):
+        for artist in artists:
+            name = artist.get('name') if isinstance(artist, dict) else None
+            if isinstance(name, str) and name.strip():
+                names.append(name.strip())
+    return 200, {'id': track_id, 'title': title, 'artist': ', '.join(names)}
+
+
+def attachment(value, media):
+    if not isinstance(value, dict):
+        raise ValueError('Missing attachment')
+    if value.get('example') is True:
+        if 'data' in value or 'type' in value:
+            raise ValueError('Conflicting attachment sources')
+        filename, mime = ('example-photo.jpg', 'image/jpeg') if media == 'image' else ('example-voice.m4a', 'audio/mp4')
+        return mime, (FORM.with_suffix('') / filename).read_bytes()
+
+    mime = value.get('type')
+    if not isinstance(mime, str) or len(mime) > 255 or not mime.isascii() or not mime.isprintable():
+        raise ValueError('Invalid media type')
+    kind = mime.partition(';')[0].strip().lower()
+    if not re.fullmatch(media + r'/[a-z0-9.+-]+', kind):
+        if media != 'audio' or kind not in ('video/mp4', 'video/webm', 'application/ogg'):
+            raise ValueError('Unexpected media type')
+    encoded = value.get('data')
+    if not isinstance(encoded, str) or not encoded:
+        raise ValueError('Empty attachment')
+    return mime, base64.b64decode(encoded, validate=True)
+
+
+def parse_story(data):
+    if not isinstance(data, dict) or not isinstance(data.get('id'), str):
+        raise ValueError('Missing identifier')
+    story_id = str(UUID(data['id']))
+    fields = {key: data.get(key, '') for key in ('sender', 'recipient', 'title', 'message')}
+    audio = data.get('audio')
+    if not all(isinstance(value, str) for value in fields.values()) or not isinstance(audio, dict):
+        raise ValueError('Invalid story')
+    photo_type, photo = attachment(data.get('photo'), 'image')
+    fields['photo'] = {'type': photo_type}
+    voice = None
+    if audio.get('kind') == 'song':
+        if any(key in audio for key in ('data', 'type', 'duration', 'example')):
+            raise ValueError('Expected only one audio attachment')
+        url = audio.get('url')
+        if not isinstance(url, str) or not url or not url.isprintable():
+            raise ValueError('Invalid song URL')
+        link = urlsplit(url)
+        if (link.scheme not in ('http', 'https') or not link.hostname
+                or any(char.isspace() for char in link.hostname)
+                or link.username is not None or link.password is not None):
+            raise ValueError('Invalid song URL')
+        song = {'kind': 'song', 'url': url}
+        for key in ('title', 'artist'):
+            if key in audio:
+                if not isinstance(audio[key], str):
+                    raise ValueError('Invalid song metadata')
+                song[key] = audio[key]
+        fields['audio'] = song
+    elif audio.get('kind') == 'voice' and 'url' not in audio:
+        duration = audio.get('duration')
+        if type(duration) not in (int, float) or not math.isfinite(duration) or duration < 0:
+            raise ValueError('Invalid voice duration')
+        voice_type, voice = attachment(audio, 'audio')
+        fields['audio'] = {'kind': 'voice', 'type': voice_type, 'duration': float(duration)}
+    else:
+        raise ValueError('Invalid audio choice')
+    return story_id, json.dumps(fields, sort_keys=True, separators=(',', ':')), photo, voice
+
+
+def store_story(path, story_id, card, photo, voice):
+    fingerprint = hashlib.sha256(card.encode())
+    fingerprint.update(hashlib.sha256(photo).digest())
+    if voice is not None:
+        fingerprint.update(hashlib.sha256(voice).digest())
+    signature = fingerprint.digest()
+
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        db.execute('''CREATE TABLE IF NOT EXISTS stories (
+            id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            signature BLOB NOT NULL, card TEXT NOT NULL, photo BLOB NOT NULL, voice BLOB
+        )''')
+        result = db.execute('''INSERT INTO stories (id, signature, card, photo, voice)
+                               VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING''',
+                            (story_id, signature, card, photo, voice))
+        if result.rowcount:
+            return 201
+        previous, = db.execute('SELECT signature FROM stories WHERE id = ?', (story_id,)).fetchone()
+        return 200 if previous == signature else 409
+
+
+class AlbumHandler(BaseHTTPRequestHandler):
+    def local_request(self):
+        host = self.headers.get('Host', '')
+        local_hosts = (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
+        origin = self.headers.get('Origin')
+        if host not in local_hosts or origin not in (None, 'null', 'http://' + host):
+            self.send_error(403)
+            return False
+        form_navigation = (self.command == 'GET' and self.path == '/'
+                           and self.headers.get('Sec-Fetch-Mode') == 'navigate'
+                           and self.headers.get('Sec-Fetch-Dest') == 'document')
+        if self.headers.get('Sec-Fetch-Site') == 'cross-site' and origin is None and not form_navigation:
+            self.send_error(403)
+            return False
+        return True
+
+    def reply(self, status, body=b'', content_type='application/json', *, api=False):
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        if self.path == '/' and status == 200:
+            self.send_header(FORM_HEADER, '1')
+        if api and self.headers.get('Origin') == 'null':
+            self.send_header('Access-Control-Allow-Origin', 'null')
+            self.send_header('Vary', 'Origin')
+            if self.command == 'OPTIONS':
+                if self.path == STORIES_PATH:
+                    self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
+                    self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+                else:
+                    self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+                if self.headers.get('Access-Control-Request-Private-Network') == 'true':
+                    self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.end_headers()
+        if body and self.command != 'HEAD':
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def do_GET(self):
+        if not self.local_request():
+            return
+        if self.path == '/':
+            try:
+                self.reply(200, FORM.read_bytes(), 'text/html; charset=utf-8')
+            except FileNotFoundError:
+                self.send_error(404)
+            return
+        match = TRACK_PATH.fullmatch(self.path)
+        if not match:
+            self.send_error(404)
+            return
+        status, data = fetch_track(match[1])
+        self.reply(status, json.dumps(data, ensure_ascii=False).encode(), api=True)
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        if not self.local_request():
+            return
+        if self.path != STORIES_PATH:
+            self.send_error(404)
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self.reply(415, b'{}', api=True)
+            return
+        try:
+            length = int(self.headers.get('Content-Length', ''))
+        except ValueError:
+            self.reply(411, b'{}', api=True)
+            return
+        if length <= 0 or length > MAX_STORY_BODY:
+            self.reply(413 if length > MAX_STORY_BODY else 400, b'{}', api=True)
+            return
+        try:
+            self.connection.settimeout(60)
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError('Incomplete body')
+            story = parse_story(json.loads(body))
+            del body
+        except (ValueError, OverflowError, RecursionError):
+            self.reply(400, b'{}', api=True)
+            return
+        except TimeoutError:
+            self.reply(408, b'{}', api=True)
+            return
+        except OSError:
+            self.reply(503, b'{}', api=True)
+            return
+        try:
+            status = store_story(getattr(self.server, 'story_db', STORY_DB), *story)
+        except (sqlite3.Error, OSError):
+            self.reply(503, b'{}', api=True)
+            return
+        receipt = {'id': story[0]} if status in (200, 201) else {}
+        self.reply(status, json.dumps(receipt).encode(), api=True)
+
+    def do_OPTIONS(self):
+        if self.local_request():
+            if self.path == STORIES_PATH or TRACK_PATH.fullmatch(self.path):
+                self.reply(204, api=True)
+            else:
+                self.send_error(404)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def form_is_running():
+    connection = HTTPConnection(HOST, PORT, timeout=1)
+    try:
+        connection.request('HEAD', '/')
+        with connection.getresponse() as response:
+            return response.status == 200 and response.getheader(FORM_HEADER) == '1'
+    except (HTTPException, OSError):
+        return False
+    finally:
+        connection.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Локальный предпросмотр карточки для Оли')
+    parser.add_argument('--no-browser', action='store_true', help='Запустить без открытия браузера')
+    args = parser.parse_args()
+    if not FORM.is_file():
+        parser.exit(1, f'Рядом с этим файлом нужна «{FORM.name}».\n')
+    try:
+        server = ThreadingHTTPServer((HOST, PORT), AlbumHandler)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        if not form_is_running():
+            parser.exit(1, f'Порт {PORT} уже занят другим приложением.\n')
+        if not args.no_browser:
+            webbrowser.open_new_tab(ADDRESS)
+        return
+    with server:
+        print(f'Форма доступна по адресу {ADDRESS}', flush=True)
+        if not args.no_browser:
+            print('Оставь это окно открытым, пока заполняешь форму.', flush=True)
+            threading.Thread(target=webbrowser.open_new_tab, args=(ADDRESS,), daemon=True).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()

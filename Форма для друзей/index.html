@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Твоя история · Альбом Оли</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="form.js"></script>
+</head>
+<body>
+  <aside id="prototype-tools">
+    <button type="button" class="secondary" id="fill-example" data-photo="example-photo.jpg" data-voice="example-voice.m4a" data-voice-seconds="5.15219" data-voice-rms="0.22211 0.12065 0.08967 0.00861 0.00004 0.08146 0.17952 0.19060 0.17772 0.10586 0.16665 0.19195 0.15064 0.08090 0.00233 0.00008 0.17428 0.21503 0.11417 0.16179 0.06261 0.15934 0.11762 0.13649 0.14582 0.12939 0.11851 0.18404 0.10246 0.10759 0.10783 0.00027 0.09383 0.15776 0.21513 0.17956 0.11579 0.11373 0.15937 0.06480">Заполнить примером</button>
+  </aside>
+  <main>
+    <section id="story" class="screen" aria-labelledby="story-heading">
+      <h1 id="story-heading" tabindex="-1">Твоя история</h1>
+      <div class="fields">
+        <label>От кого<input id="sender" type="text" placeholder="Лизы" autocomplete="off"></label>
+        <label>Как написать на обложке?<input id="recipient" type="text" placeholder="Ольчику" autocomplete="off"></label>
+        <label>Название истории<input id="title" type="text" placeholder="До первого автобуса"></label>
+        <div><span class="label">Фотография</span>
+          <button type="button" class="upload" id="photo-button">Добавить фото</button>
+          <input type="file" id="photo-file" accept="image/*" hidden>
+        </div>
+        <div role="group" aria-labelledby="audio-heading">
+          <span class="label" id="audio-heading">Аудио</span>
+          <div class="switch" aria-label="Вид аудио" role="group">
+            <button type="button" id="choose-song" aria-pressed="true" aria-controls="song-panel">Песня</button>
+            <button type="button" id="choose-voice" aria-pressed="false" aria-controls="voice-panel">Голосовое</button>
+          </div>
+          <div class="audio-panel" id="song-panel">
+            <input id="song" type="url" inputmode="url" autocomplete="url" aria-label="Ссылка на песню" placeholder="https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79">
+          </div>
+          <div class="audio-panel" id="voice-panel" hidden>
+            <div id="voice-field" data-state="empty">
+              <button type="button" id="record" aria-label="Начать запись" aria-describedby="record-status">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <g class="mic-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 10.5v1a6.5 6.5 0 0 0 13 0v-1M12 18v3.5m-3 0h6"/></g>
+                  <rect class="stop-icon" x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>
+                  <path class="play-voice-icon" d="M7.5 4.5a.7.7 0 0 1 1.1-.6l11.3 7.5a.7.7 0 0 1 0 1.2L8.6 20.1a.7.7 0 0 1-1.1-.6Z" fill="currentColor"/>
+                  <path class="pause-voice-icon" d="M7 5h3v14H7zm7 0h3v14h-3z" fill="currentColor"/>
+                </svg>
+              </button>
+              <svg id="record-wave" viewBox="0 0 160 32" width="160" height="32" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="editor-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="160" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs><path fill="none" stroke="url(#editor-wave-progress)" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
+              <span id="voice-time" role="timer" aria-label="Длительность записи" hidden>0:00</span>
+              <button type="button" id="rerecord" aria-label="Записать ещё раз" hidden>
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 4.5v5h5m-4.8-.2a8.3 8.3 0 1 1 .3 6.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+            <p id="record-status" role="status"></p>
+            <audio id="voice-replay" preload="metadata" hidden></audio>
+          </div>
+        </div>
+        <label>Текст поздравления<textarea id="message" rows="7" placeholder="Здесь можно оставить поздравление, теплые слова или просто вспомнить моменты, которые у тебя ассоциируются с Олей" data-example="Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!"></textarea></label>
+      </div>
+      <button type="button" class="primary" id="preview-button" disabled>Предпросмотр <span aria-hidden="true">→</span></button>
+    </section>
+
+    <section id="preview" class="screen" aria-label="Предпросмотр" tabindex="-1" hidden>
+      <button type="button" class="back" id="back-story">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        К истории
+      </button>
+      <article>
+        <figure>
+          <div class="cover-media">
+            <svg class="cover-burst" viewBox="0 0 202 162" aria-hidden="true"><path fill="currentColor" d="M82 0L106 46L142 11L136 58L185 40L153 76L202 86L149 100L174 129L130 116L138 161L104 124L87 148L73 120L35 162L50 106L0 100L53 77L14 32L71 53Z"/></svg>
+            <img id="cover-photo" alt="Фото для карточки">
+            <span class="star star-left" aria-hidden="true"></span>
+            <span class="star star-small" aria-hidden="true"></span>
+            <span class="star star-right" aria-hidden="true"></span>
+            <a id="song-badge" class="cover-badge" target="_blank" rel="noopener noreferrer" hidden>
+              <span class="song-arrow" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 18.5 18 6m-10 0h10v10"/></svg>
+              </span>
+              <span class="song-info"><strong id="song-title"></strong><small id="song-artist"></small></span>
+            </a>
+            <button type="button" id="audio-badge" class="cover-badge" aria-controls="cover-voice" hidden>
+              <span class="play-icon" aria-hidden="true"></span>
+              <span><strong>Голосовушка</strong><span class="voice-info"><svg id="cover-wave" viewBox="0 0 64 32" width="58" height="12" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cover-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="64" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs><path fill="none" stroke="url(#cover-wave-progress)" stroke-width="2.4" stroke-linecap="round"/></svg><small id="voice-duration"></small></span></span>
+            </button>
+            <audio id="cover-voice" preload="metadata" hidden></audio>
+          </div>
+          <figcaption id="caption"></figcaption>
+        </figure>
+        <h2 id="card-title"></h2>
+        <p id="card-message"></p>
+      </article>
+      <div class="submit-story">
+        <p id="submit-status" role="alert"></p>
+        <button type="button" class="primary" id="add-story">
+          <span id="add-story-label">Добавить историю</span>
+          <span class="submit-arrow" aria-hidden="true"><img src="arrow-right.svg" alt=""></span>
+        </button>
+      </div>
+    </section>
+
+    <section id="confirmation" class="screen" aria-labelledby="confirmation-heading" hidden>
+      <p id="confirmation-greeting">Спасибо!</p>
+      <h1 id="confirmation-heading" tabindex="-1">Твоя история<br>в альбоме</h1>
+      <figure>
+        <img id="confirmation-photo" alt="Фото из твоей истории">
+        <figcaption>
+          <p id="confirmation-title" hidden></p>
+          <p id="confirmation-sender" hidden></p>
+        </figcaption>
+      </figure>
+    </section>
+  </main>
+</body>
+</html>
