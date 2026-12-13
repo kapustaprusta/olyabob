@@ -1,8 +1,9 @@
 import { byId, fileLimit } from './main'
 import { durationLabel, player } from './player'
 import type { Voice } from './card'
+import type { DraftVoice } from './draft'
 
-type Recording = Voice & { file: Blob }
+type Recording = Voice & DraftVoice
 type Capture = {
   stream?: MediaStream
   recorder?: MediaRecorder
@@ -59,7 +60,6 @@ export function recorder(onChange: () => void) {
   const replay = player('voice-replay', 'record', 'voice-time', 'record-wave', 'record-status')
   const emptyWave = envelope([], barCount)
   let saved: Recording | undefined
-  let savedWave = emptyWave
   let capture: Capture | undefined
 
   field.hidden = !supported
@@ -70,11 +70,12 @@ export function recorder(onChange: () => void) {
     const active = capture?.recorder
     const ready = capture ? undefined : saved
     field.dataset.state = active ? 'recording' : capture ? 'waiting' : ready ? 'saved' : 'empty'
-    rerecord.hidden = !ready
+    field.hidden = !supported && !ready
+    rerecord.hidden = !ready || !supported
     timer.hidden = !ready && !active
     button.setAttribute('aria-disabled', String(!!capture && active?.state !== 'recording'))
     if (ready) {
-      path.setAttribute('d', savedWave)
+      path.setAttribute('d', ready.editorWave ?? emptyWave)
       replay.load(ready.url, ready.duration)
     } else {
       const label = active ? 'Остановить и сохранить запись' : capture ? 'Ожидание доступа к микрофону' : 'Начать запись'
@@ -82,6 +83,11 @@ export function recorder(onChange: () => void) {
       if (!active) path.setAttribute('d', emptyWave)
     }
     onChange()
+  }
+
+  function setRecording(recording: DraftVoice) {
+    if (saved) URL.revokeObjectURL(saved.url)
+    saved = { ...recording, kind: 'voice', url: URL.createObjectURL(recording.file) }
   }
 
   function monitor(session: Capture, stream: MediaStream) {
@@ -153,6 +159,15 @@ export function recorder(onChange: () => void) {
       const parts: Blob[] = []
       let size = 0
       let failed = false
+      let interrupted = false
+      for (const track of stream.getAudioTracks()) {
+        track.onmute = track.onended = () => {
+          if (capture !== session || session.stopped !== undefined) return
+          interrupted = true
+          session.stopped = performance.now()
+          if (active.state === 'recording') active.stop()
+        }
+      }
       active.onerror = () => { failed = true }
       active.ondataavailable = ({ data }) => {
         if (!data.size) return
@@ -163,17 +178,20 @@ export function recorder(onChange: () => void) {
       active.onstop = () => {
         if (capture !== session) return
         const duration = ((session.stopped ?? performance.now()) - session.started) / 1000
-        release(session)
         capture = undefined
+        release(session)
+        // Some browsers stop MediaRecorder before dispatching the track's ended event.
+        interrupted ||= session.stopped === undefined
         if (size > fileLimit) {
           status.textContent = 'Запись больше 20 МБ. Запиши сообщение покороче.'
+        } else if (interrupted && saved) {
+          status.textContent = 'Запись прервалась. Предыдущая запись сохранена.'
         } else if (failed || !parts.length) {
           status.textContent = 'Запись не сохранилась. Попробуй ещё раз.'
         } else {
           const file = new Blob(parts, { type: active.mimeType || parts[0].type })
-          if (saved) URL.revokeObjectURL(saved.url)
-          savedWave = envelope(session.levels, barCount)
-          saved = { kind: 'voice', file, url: URL.createObjectURL(file), duration, wave: envelope(session.levels, 16) }
+          setRecording({ file, duration, wave: envelope(session.levels, 16), editorWave: envelope(session.levels, barCount) })
+          if (interrupted) status.textContent = 'Запись прервалась. Прослушай, что удалось сохранить.'
         }
         update()
       }
@@ -210,6 +228,10 @@ export function recorder(onChange: () => void) {
   window.addEventListener('pagehide', abandon)
   return {
     abandon,
+    restore(recording: DraftVoice) {
+      setRecording(recording)
+      update()
+    },
     get busy() { return !!capture },
     get active() { return !!capture?.recorder },
     get recording() { return saved },

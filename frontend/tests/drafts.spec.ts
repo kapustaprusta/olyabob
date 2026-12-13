@@ -1,0 +1,160 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+
+const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'На остановке', message: 'Обнимаю!\nС днём рождения!' }
+const photo = readFileSync(new URL('../../interactive-mockups/friends-form/example-photo.jpg', import.meta.url))
+const posts = '**/api/add/demo/stories'
+
+test.beforeEach(async ({ context }) => {
+  await context.route('**/api/**', route => route.fulfill({ status: 404 }))
+  await context.route('**/api/add/*', route => route.fulfill({ json: { status: 'ok' } }))
+  await context.route('**/api/add/demo/preview', route => route.fulfill({ json: { palette: 0 } }))
+})
+
+async function fill(page: Page) {
+  await page.goto('/add/demo')
+  for (const [id, value] of Object.entries(fields)) await page.locator('#' + id).fill(value)
+  await page.locator('#photo-file').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo })
+  await expect(page.locator('#preview-button')).toBeEnabled()
+}
+
+async function submission(route: Route) {
+  const request = route.request()
+  return new Response(new Uint8Array(request.postDataBuffer()!), {
+    headers: { 'Content-Type': request.headers()['content-type'] },
+  }).formData()
+}
+
+test('после потери ответа черновик сохраняет фото, поля, песню и UUID до успешной отправки', async ({ page }) => {
+  const attempts: FormData[] = []
+  await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Alps' } }), { times: 1 })
+  await page.route(posts, async route => {
+    const body = await submission(route)
+    attempts.push(body)
+    if (attempts.length === 1) return route.abort()
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  const url = 'https://music.yandex.ru/track/1'
+  await page.locator('#song').fill(url)
+  await page.reload()
+  await expect(page.locator('#song')).toHaveValue(url)
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#submit-status')).toContainText('Попробуй ещё раз')
+
+  await page.reload()
+  await expect(page.locator('#message')).toHaveValue(fields.message)
+  await page.goto('/add/other')
+  await expect(page.locator('#story')).toBeVisible()
+  await expect(page.locator('#sender')).toHaveValue('')
+  await page.goto('/add/demo')
+  await expect(page.locator('#draft-status')).toContainText('Черновик восстановлен')
+  for (const [id, value] of Object.entries(fields)) await expect(page.locator('#' + id)).toHaveValue(value)
+  await expect(page.locator('#photo-button img')).toBeVisible()
+  await expect(page.locator('#song')).toHaveValue(url)
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(attempts[1].get('id')).toEqual(attempts[0].get('id'))
+  expect(attempts[1].get('song_title')).toBe('Alps')
+  await page.reload()
+  await expect(page.locator('#story')).toBeVisible()
+  await expect(page.locator('#message')).toHaveValue('')
+  await expect(page.locator('#photo-button img')).toHaveCount(0)
+})
+
+test('после перезагрузки и прерывания перезаписи остаётся готовое голосовое', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getUserMedia = async () => {
+      const context = new AudioContext()
+      const tone = context.createOscillator()
+      const output = context.createMediaStreamDestination()
+      tone.connect(output)
+      tone.start()
+      const track = output.stream.getAudioTracks()[0]
+      window.addEventListener('interrupt', () => track.dispatchEvent(new Event('mute')), { once: true })
+      return output.stream
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia } })
+  })
+  await fill(page)
+  await page.locator('#choose-voice').click()
+  await page.locator('#record').click()
+  await expect(page.locator('#voice-time')).toHaveText('0:01')
+  await page.locator('#record').click()
+  await expect(page.locator('#rerecord')).toBeVisible()
+  const wave = await page.locator('#record-wave path').getAttribute('d')
+  await page.locator('#choose-song').click()
+  await page.reload()
+  await expect(page.locator('#song')).toBeVisible()
+  await page.locator('#choose-voice').click()
+  await expect(page.locator('#record-wave path')).toHaveAttribute('d', wave!)
+  const source = await page.locator('#voice-replay').getAttribute('src')
+  await page.locator('#rerecord').click()
+  await expect(page.locator('#voice-field')).toHaveAttribute('data-state', 'recording')
+  await page.evaluate(() => window.dispatchEvent(new Event('interrupt')))
+  await expect(page.locator('#record-status')).toContainText('Предыдущая запись сохранена')
+  await expect(page.locator('#voice-replay')).toHaveAttribute('src', source!)
+  await page.reload()
+  await expect(page.locator('#voice-panel')).toBeVisible()
+  await page.locator('#preview-button').click()
+  await page.getByRole('button', { name: 'Воспроизвести голосовушку' }).click()
+  await expect(page.getByRole('button', { name: 'Приостановить голосовушку' })).toBeVisible()
+})
+
+test('если хранилище файлов стало недоступно, остаются текст и оба предупреждения', async ({ page }) => {
+  await fill(page)
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }))
+  await page.reload()
+  await expect(page.locator('#message')).toHaveValue(fields.message)
+  await expect(page.locator('#draft-status')).toContainText('Часть черновика восстановлена')
+  await expect(page.locator('#draft-status')).toContainText('Не удалось сохранить')
+  await expect(page.locator('#photo-button img')).toHaveCount(0)
+  await expect(page.locator('#preview-button')).toBeDisabled()
+})
+
+for (const failure of ['отключена база', 'исчерпана квота']) {
+  test('отправка при ошибке хранилища, ' + failure, async ({ page }) => {
+    await page.addInitScript(disabled => {
+      if (disabled) Object.defineProperty(window, 'indexedDB', { value: undefined })
+      else IDBObjectStore.prototype.put = () => { throw new DOMException('Storage full', 'QuotaExceededError') }
+    }, failure === 'отключена база')
+    await page.route(posts, async route => {
+      const body = await submission(route)
+      await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+    })
+    await fill(page)
+    await expect(page.locator('#draft-status')).toContainText('Не удалось сохранить')
+    await page.locator('#preview-button').click()
+    await page.locator('#add-story').click()
+    await expect(page.locator('#confirmation')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('#story')).toBeVisible()
+    await expect(page.locator('#sender')).toHaveValue('')
+  })
+}
+
+test('поздний успех отправки не стирает изменения в соседней вкладке', async ({ context, page }) => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route(posts, async route => {
+    const body = await submission(route)
+    await pending
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.locator('#preview-button').click()
+  const sent = page.waitForRequest(posts)
+  await page.locator('#add-story').click()
+  await sent
+  const other = await context.newPage()
+  await other.goto('/add/demo')
+  await expect(other.locator('#title')).toHaveValue(fields.title)
+  await other.locator('#title').fill('Новая история')
+  release()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  await other.reload()
+  await expect(other.locator('#title')).toHaveValue('Новая история')
+  await expect(other.locator('#photo-button img')).toBeVisible()
+})
