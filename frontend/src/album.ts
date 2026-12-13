@@ -12,11 +12,16 @@ const detail = byId('detail')
 const list = byId('story-list')
 const template = byId<HTMLTemplateElement>('story-row')
 
+function loadPhoto(image: HTMLImageElement, url: string) {
+  image.onerror = () => { image.hidden = true }
+  image.src = url
+}
+
 function storyRow(story: AlbumStory) {
   const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement
   applyPalette(row, story.palette)
   row.querySelector('a')!.href = '#story/' + story.id
-  row.querySelector('img')!.src = story.photo.url
+  loadPhoto(row.querySelector('img')!, story.photo.url)
   row.querySelector('.sender')!.textContent = signature(story.sender)
   row.querySelector('.title')!.textContent = story.title
   const label = row.querySelector('.audio-label')!
@@ -32,7 +37,16 @@ function storyRow(story: AlbumStory) {
 }
 
 function openAlbum(stories: AlbumStory[]) {
-  byId<HTMLImageElement>('friends-photo').src = friendsPhoto
+  loadPhoto(byId<HTMLImageElement>('friends-photo'), friendsPhoto)
+  const photo = byId<HTMLImageElement>('cover-photo')
+  const missing = document.createElement('span')
+  missing.className = 'photo-unavailable'
+  missing.textContent = 'Фото недоступно'
+  photo.after(missing)
+  photo.onerror = () => {
+    photo.hidden = true
+    missing.hidden = false
+  }
   byId('empty').hidden = stories.length > 0
   list.hidden = !stories.length
   list.replaceChildren(...stories.map(storyRow))
@@ -48,6 +62,8 @@ function openAlbum(stories: AlbumStory[]) {
     }
     for (const section of [cover, contents, detail]) section.hidden = section !== page
     if (page === detail) {
+      photo.hidden = false
+      missing.hidden = true
       renderCard(stories[index])
     } else {
       stopCard()
