@@ -1,20 +1,69 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Поздравления · Альбом Оли</title>
-    <script type="module" src="/src/main.ts"></script>
-  </head>
-  <body>
-    <main class="album">
-      <p class="label">От твоих друзей</p>
-      <h1>Ольчик, с&nbsp;днём рождения!</h1>
-      <p>Здесь появятся наши истории, фотографии и голосовые поздравления.</p>
-      <footer>
-        <span role="status">Проверяем подключение…</span>
-        <button type="button" hidden>Повторить</button>
-      </footer>
-    </main>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ольчик, с днём рождения!</title>
+  <meta name="referrer" content="no-referrer">
+  <script type="module" src="/src/album.ts"></script>
+</head>
+<body>
+  <main>
+    <div id="loading" role="status">
+      <p id="load-status">Загружаем…</p>
+      <button type="button" class="secondary" id="retry" hidden>Попробовать ещё раз</button>
+    </div>
+    <section id="cover" aria-labelledby="cover-heading" tabindex="-1" hidden>
+      <h1 id="cover-heading"><span>Ольчик,</span>с днём<br>рождения!</h1>
+      <figure>
+        <div class="collage">
+          <img id="friends-photo" alt="Две подруги слушают музыку в одних наушниках">
+          <span class="spark" aria-hidden="true"></span>
+          <span class="spark" aria-hidden="true"></span>
+        </div>
+        <figcaption>от твоих друзей</figcaption>
+      </figure>
+      <a class="open-album" href="#stories">
+        Погнали!
+        <span class="arrow" aria-hidden="true"></span>
+      </a>
+    </section>
+
+    <section id="stories" aria-labelledby="stories-heading" tabindex="-1" hidden>
+      <a class="back" href="#cover">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        К обложке
+      </a>
+      <h1 id="stories-heading">Поздравления</h1>
+      <p id="empty" hidden>Здесь появятся поздравления от друзей.</p>
+      <ul id="story-list" role="list"></ul>
+    </section>
+
+    <section id="detail" tabindex="-1" hidden>
+      <div id="preview" class="screen">
+        <a class="back" href="#stories">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          К поздравлениям
+        </a>
+        <article id="card"></article>
+      </div>
+    </section>
+  </main>
+
+  <template id="story-row">
+    <li>
+      <a>
+        <span class="print"><img class="story-photo" alt="" loading="lazy"></span>
+        <span class="story-copy">
+          <span class="sender"></span>
+          <span class="title"></span>
+          <span class="audio-line">
+            <span class="audio-label"></span>
+            <span class="arrow" aria-hidden="true"></span>
+          </span>
+        </span>
+      </a>
+    </li>
+  </template>
+</body>
 </html>

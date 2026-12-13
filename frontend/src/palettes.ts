@@ -23,6 +23,10 @@ const palettes = [
   ['#efca78', '#d1b3fa', '#352343', '#836b9f'],
 ] as const
 
+export function isPalette(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < palettes.length
+}
+
 export function applyPalette(element: HTMLElement, palette: number) {
   const [frame, sticker, ink, wave] = palettes[palette] ?? palettes[0]
   element.dataset.palette = String(palette)
