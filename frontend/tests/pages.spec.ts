@@ -1,20 +1,185 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 
-for (const [path, title] of [
-  ['/add/demo', 'Твоя история'],
-  ['/album/demo', 'Ольчик, с днём рождения!'],
-]) {
-  test(path, async ({ page }) => {
-    await page.goto(path)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
-    await expect(page.getByRole('status')).toHaveText('Сервер подключён')
+const photo = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-photo.jpg', import.meta.url))
+const voice = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-voice.m4a', import.meta.url))
+const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса', message: 'С днём рождения!' }
+
+test.beforeEach(async ({ page }) => {
+  // All API calls in these scenarios stay inside the test, including failed retries.
+  await page.route('**/api/**', route => route.fulfill({ status: 404 }))
+  await page.route('**/api/add/demo', route => route.fulfill({ json: { status: 'ok' } }))
+  await page.route('**/api/add/demo/preview', route => route.fulfill({ json: { palette: 0 } }))
+})
+
+async function fill(page: Page) {
+  await page.goto('/add/demo')
+  for (const [key, value] of Object.entries(fields)) await page.locator('#' + key).fill(value)
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  // Chrome omits file-backed bytes from intercepted requests. Keep the fixture in memory.
+  await page.locator('#photo-file').setInputFiles({
+    name: 'photo.jpg', mimeType: 'image/jpeg', buffer: readFileSync(photo),
   })
+  await expect(page.locator('#preview-button')).toBeEnabled()
 }
 
-test('повторная проверка после сбоя API', async ({ page }) => {
-  await page.route('**/api/health', route => route.fulfill({ status: 503 }), { times: 1 })
+async function submitted(route: Route) {
+  const request = route.request()
+  expect(request.method()).toBe('POST')
+  const response = new Response(new Uint8Array(request.postDataBuffer()!), {
+    headers: { 'Content-Type': request.headers()['content-type'] },
+  })
+  return response.formData()
+}
+
+test('неверная ссылка, закрытый приём, повтор после сбоя', async ({ page }) => {
   await page.goto('/add/')
-  await expect(page.getByRole('status')).toHaveText('Сервер недоступен')
-  await page.getByRole('button', { name: 'Повторить' }).click()
-  await expect(page.getByRole('status')).toHaveText('Сервер подключён')
+  await expect(page.getByText('Ссылка недействительна.', { exact: false })).toBeVisible()
+  await page.goto('/album/demo')
+  await expect(page.locator('#load-status')).toContainText('Ссылка недействительна')
+  await expect(page.locator('#cover')).toBeHidden()
+  await page.route('**/api/add/closed', route => route.fulfill({ status: 410 }))
+  await page.goto('/add/closed')
+  await expect(page.getByText('Приём поздравлений завершён.')).toBeVisible()
+  await expect(page.locator('#story')).toBeHidden()
+  await page.route('**/api/add/demo', route => route.fulfill({ status: 503 }), { times: 1 })
+  await page.goto('/add/demo')
+  await page.getByText('Попробовать ещё раз').click()
+  await expect(page.getByRole('heading', { name: 'Твоя история' })).toBeVisible()
+})
+
+test('обязательные поля, возврат к форме, отправка без аудио и повтор после потери связи', async ({ page }) => {
+  const attempts: FormData[] = []
+  await page.route('**/api/add/demo/stories', async route => {
+    const body = await submitted(route)
+    attempts.push(body)
+    if (attempts.length === 1) return route.abort()
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.locator('#message').fill(' ')
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  await page.locator('#message').fill(fields.message)
+  await page.locator('#preview-button').click()
+  await expect(page.locator('#caption')).toHaveText('Ольчику от Лизы')
+  await expect(page.locator('.cover-badge:visible')).toHaveCount(0)
+  await page.getByText('К истории').click()
+  await expect(page.locator('#message')).toHaveValue(fields.message)
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#submit-status')).toContainText('Попробуй ещё раз')
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation-title')).toHaveText(fields.title)
+  await expect(page.locator('#confirmation-sender')).toHaveText('от Лизы')
+  expect(attempts[1].get('id')).toMatch(/^[a-f0-9-]{36}$/)
+  expect(attempts[0].get('id')).toEqual(attempts[1].get('id'))
+  expect([...attempts[1].keys()].sort()).toEqual(['id', 'message', 'palette', 'photo', 'recipient', 'sender', 'title'])
+  expect((attempts[1].get('photo') as File).size).toBeGreaterThan(0)
+})
+
+test('песня и смена палитры между предпросмотром и отправкой', async ({ page }) => {
+  const link = 'https://music.yandex.ru/track/1'
+  await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Alps', artist: 'Motorama' } }))
+  await page.route('**/api/add/demo/preview', route => route.fulfill({ json: { palette: 19 } }))
+  const attempts: FormData[] = []
+  await page.route('**/api/add/demo/stories', async route => {
+    const body = await submitted(route)
+    attempts.push(body)
+    if (attempts.length === 1) return route.fulfill({ status: 409, json: { error: 'palette_changed', palette: 0 } })
+    await route.fulfill({ status: 201, json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  for (const invalid of ['file:///wrong', 'http:wrong', 'https://example.com/a b']) {
+    await page.locator('#song').fill(invalid)
+    await expect(page.locator('#preview-button')).toBeDisabled()
+  }
+  await page.locator('#song').fill(link)
+  await page.locator('#preview-button').click()
+  await expect(page.locator('#song-title')).toHaveText('Alps')
+  await expect(page.locator('#song-badge')).toHaveAttribute('href', link)
+  await expect(page.locator('#preview')).toHaveAttribute('data-palette', '19')
+  await page.locator('#add-story').click()
+  await expect(page.locator('#submit-status')).toContainText('Проверь обновлённый цвет')
+  await expect(page.locator('#preview')).toHaveAttribute('data-palette', '0')
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(attempts[0].get('palette')).toBe('19')
+  expect(attempts[1].get('palette')).toBe('0')
+  expect(attempts[1].get('id')).toEqual(attempts[0].get('id'))
+  expect(attempts[1].get('song_url')).toBe(link)
+  expect(attempts[1].get('song_title')).toBe('Alps')
+  expect(attempts[1].get('song_artist')).toBe('Motorama')
+  expect(attempts[1].has('voice')).toBe(false)
+})
+
+test('запись голоса, прослушивание и отправка', async ({ page }) => {
+  await page.addInitScript(() => {
+    // A generated tone exercises the browser MediaRecorder without using the user's microphone.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext()
+      const tone = context.createOscillator()
+      const output = context.createMediaStreamDestination()
+      tone.connect(output)
+      tone.start()
+      return output.stream
+    }
+  })
+  let submission: FormData | undefined
+  await page.route('**/api/add/demo/stories', async route => {
+    submission = await submitted(route)
+    await route.fulfill({ status: 201, json: { id: submission.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.locator('#choose-voice').click()
+  await page.getByRole('button', { name: 'Начать запись' }).click()
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  await expect(page.locator('#voice-time')).toHaveText('0:01')
+  await page.getByRole('button', { name: 'Остановить и сохранить запись' }).click()
+  await expect(page.getByRole('button', { name: 'Записать ещё раз' })).toBeVisible()
+  await page.locator('#preview-button').click()
+  await page.getByRole('button', { name: 'Воспроизвести голосовушку' }).click()
+  await page.getByRole('button', { name: 'Приостановить голосовушку' }).click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect((submission!.get('voice') as File).size).toBeGreaterThan(0)
+  expect(Number(submission!.get('voice_duration_ms'))).toBeGreaterThan(0)
+  expect(submission!.has('song_url')).toBe(false)
+})
+
+test('пустой альбом не содержит демоисторий', async ({ page }) => {
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [] }))
+  await page.goto('/album/olya')
+  await page.getByText('Погнали!').click()
+  await expect(page.locator('#empty')).toBeVisible()
+  await expect(page.locator('#story-list li')).toHaveCount(0)
+})
+
+test('цвет списка и карточки определяется палитрой из API, а не порядком в списке', async ({ page }) => {
+  const root = '/api/album/olya/stories/'
+  const records = [19, 0, 2].map((palette, i) => ({
+    ...fields, id: String(i), palette, photo: { url: root + i + '/photo' },
+    audio: i === 0 ? { kind: 'voice', duration: 5, url: root + i + '/voice' } : null,
+  }))
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.route('**/voice', route => route.fulfill({ path: voice }))
+  await page.goto('/album/olya')
+  await page.getByText('Погнали!').click()
+  const rows = page.locator('#story-list li')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toContainText('Голосовушка · 0:05')
+  for (const [index, story] of records.entries()) {
+    const row = rows.nth(index)
+    await expect(row).toHaveAttribute('data-palette', String(story.palette))
+    const color = await row.locator('.print').evaluate(el => getComputedStyle(el).backgroundColor)
+    await row.locator('a').click()
+    await expect(page.locator('#card-title')).toHaveText(story.title)
+    await expect(page.locator('#preview')).toHaveAttribute('data-palette', String(story.palette))
+    expect(await page.locator('.cover-media').evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(color)
+    await page.getByText('К поздравлениям').click()
+    await expect(row.locator('a')).toBeFocused()
+  }
+  await page.getByText('К обложке').click()
+  await expect(page.locator('#cover')).toBeVisible()
 })

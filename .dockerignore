@@ -5,6 +5,13 @@ interactive-mockups/*
 !interactive-mockups/friends-form/
 interactive-mockups/friends-form/*
 !interactive-mockups/friends-form/fonts/
+!interactive-mockups/friends-form/arrow-right.svg
+!interactive-mockups/friends-form/example-photo.jpg
+!interactive-mockups/album/
+interactive-mockups/album/*
+!interactive-mockups/album/assets/
+interactive-mockups/album/assets/*
+!interactive-mockups/album/assets/*.svg
 !frontend/
 frontend/node_modules
 frontend/dist

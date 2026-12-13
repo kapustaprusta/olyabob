@@ -9,7 +9,15 @@ export default defineConfig({
   },
   server: {
     proxy: { '/api': process.env.API_ORIGIN ?? 'http://127.0.0.1:8080' },
-    fs: { allow: ['.', '../interactive-mockups/friends-form/fonts'] },
+    fs: {
+      allow: [
+        '.',
+        '../interactive-mockups/friends-form/fonts',
+        '../interactive-mockups/friends-form/arrow-right.svg',
+        '../interactive-mockups/friends-form/example-photo.jpg',
+        '../interactive-mockups/album/assets',
+      ],
+    },
   },
   plugins: [{
     name: 'album-pages',
@@ -17,7 +25,7 @@ export default defineConfig({
       server.middlewares.use((request, _, next) => {
         const path = request.url?.split('?')[0] ?? ''
         if (path === '/') request.url = '/add/index.html'
-        const page = path.match(/^\/(add|album)\/[^/]+\/?$/)
+        const page = path.match(/^\/(add|album)(?:\/[^/]+)?\/?$/)
         if (page) request.url = `/${page[1]}/index.html`
         next()
       })

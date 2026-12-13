@@ -1,0 +1,75 @@
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px }
+label, .label { display: block; font-size: 14px; font-weight: 500; line-height: 18px }
+.required { color: #b4234a; font-weight: 700 }
+input:not([type=file]), textarea, .upload { display: block; width: 100%; margin-top: 6px; padding: 9px 13px; border: 1px solid #999; border-radius: 10px; background: white; color: #252525; font: 400 16px/21px "Golos Text", Arial, sans-serif; min-height: 42px }
+textarea { min-height: 168px; resize: vertical }
+input::placeholder, textarea::placeholder { color: #757575; opacity: 1 }
+.just-focused::placeholder { color: transparent }
+.upload { min-height: 54px; border-style: dashed }
+.upload:has(img) { width: 96px; padding: 0; border: 0; background: transparent }
+.upload img { display: block; width: 100%; height: 80px; border-radius: inherit; object-fit: cover }
+.primary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; min-height: 54px; padding: 12px 16px; border: 0; border-radius: 10px; background: #252525; color: white; font: 700 16px/22px Manrope, Arial, sans-serif }
+.primary:disabled { background: #e9e9e9; color: #575757; cursor: default }
+.switch { display: flex; gap: 3px; margin: 6px 0 8px; padding: 3px; background: #f2f2f2; border-radius: 10px }
+.switch button { flex: 1; background: transparent; border: 0; border-radius: 8px; min-height: 40px; font: 400 15px/20px "Golos Text", Arial, sans-serif }
+.switch [aria-pressed=true] { background: #252525; color: white }
+.audio-panel > :first-child { margin-top: 0 }
+#voice-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 0;
+  color: #252525;
+  font: 400 15px/21px "Golos Text", Arial, sans-serif;
+}
+#voice-field button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+#record { background: #252525; color: white }
+#record[aria-disabled=true] { opacity: .55; cursor: wait }
+#rerecord { margin-left: auto; background: transparent; color: inherit }
+#rerecord:hover { background: #f2f2f2 }
+#record svg > * { display: none }
+#voice-field:is([data-state="empty"], [data-state="waiting"]) .mic-icon,
+#voice-field[data-state="recording"] .stop-icon,
+#voice-field[data-state="saved"] #record:not(.is-playing) .play-voice-icon,
+#voice-field[data-state="saved"] #record.is-playing .pause-voice-icon { display: block }
+#record-wave { flex: 1; min-width: 0; height: 32px }
+#voice-field:not([data-state="saved"]) #record-wave path { stroke: currentColor }
+#editor-wave-progress .wave-played { stop-color: #252525 }
+#editor-wave-progress .wave-unplayed { stop-color: #909090 }
+#voice-field:is([data-state="empty"], [data-state="waiting"]) #record-wave { color: #a7a7a7 }
+#voice-time { font-variant-numeric: tabular-nums }
+#voice-field[data-state="recording"] #voice-time { margin-left: auto }
+#record-status { margin: 8px 0 0; font-size: 14px; line-height: 19px }
+#record-status:empty, #voice-field[hidden] + #record-status { margin: 0 }
+audio { display: block; width: 100%; margin-top: 8px }
+.submit-story { margin: auto 24px 0; padding-top: 20px }
+#submit-status { margin: 0 0 10px; font-size: 15px; line-height: 21px }
+#submit-status:empty { display: none }
+#add-story { width: 100%; border-radius: 12px; font: 800 16px/22px "Manrope", Arial, sans-serif }
+.submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
+#confirmation {
+  gap: 0;
+  padding: 51px 24px 28px;
+  color: #252525;
+  overflow-wrap: anywhere;
+  font-family: "Golos Text", Arial, sans-serif;
+}
+#confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
+#confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Unbounded", Arial, sans-serif; letter-spacing: -.02em }
+#confirmation figure { margin: 103px 0 0 }
+#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: cover; border-radius: 4px }
+#confirmation figcaption { margin-top: 13px }
+#confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Unbounded", Arial, sans-serif; letter-spacing: -.02em }
+#confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }
+
+.field-error { margin: 6px 0 0; font-size: 14px; line-height: 19px; color: #b4234a }
+.field-error:empty { display: none }

@@ -1,0 +1,33 @@
+<figure>
+  <div class="cover-media">
+    <span class="cover-burst" aria-hidden="true"></span>
+    <img id="cover-photo" alt="Фото из истории">
+    <span class="star star-left" aria-hidden="true"></span>
+    <span class="star star-small" aria-hidden="true"></span>
+    <span class="star star-right" aria-hidden="true"></span>
+    <a id="song-badge" class="cover-badge" target="_blank" rel="noopener noreferrer" hidden>
+      <span class="song-arrow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 18.5 18 6m-10 0h10v10"/></svg>
+      </span>
+      <span class="song-info"><strong id="song-title"></strong><small id="song-artist"></small></span>
+    </a>
+    <button type="button" id="audio-badge" class="cover-badge" aria-controls="cover-voice" hidden>
+      <span class="play-icon" aria-hidden="true"></span>
+      <span>
+        <strong>Голосовушка</strong>
+        <span class="voice-info">
+          <svg id="cover-wave" viewBox="0 0 64 32" width="58" height="12" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="cover-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="64" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs>
+            <path fill="none" stroke="url(#cover-wave-progress)" stroke-width="2.4" stroke-linecap="round" d="M2 6.94v18.13M6 13.77v4.45M10 7.69v16.61M14 7.41v17.18M18 6.41v19.17M22 11.35v9.31M26 7.95v16.09M30 7.32v17.37M34 9.38v13.24M38 8.47v15.05M42 8.40v15.20M46 9.13v13.74M50 11.60v8.81M54 6.44v19.12M58 8.06v15.88M62 9.39v13.21"/>
+          </svg>
+          <small id="voice-duration"></small>
+        </span>
+      </span>
+    </button>
+    <audio id="cover-voice" preload="metadata" hidden></audio>
+  </div>
+  <figcaption id="caption"></figcaption>
+</figure>
+<p id="audio-status" role="status"></p>
+<h1 id="card-title" tabindex="-1"></h1>
+<p id="card-message"></p>
