@@ -22,7 +22,11 @@ services:
     build: ./backend
     environment:
       HTTP_ADDR: ":8080"
+      ADD_KEY: "${ADD_KEY-demo}"
+      ALBUM_KEY: "${ALBUM_KEY-olya}"
       DATABASE_URL: *database_url
+    volumes:
+      - media_data:/data/media
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -50,3 +54,4 @@ services:
 
 volumes:
   postgres_data:
+  media_data:
