@@ -351,6 +351,11 @@ test('ссылки назад остаются сверху при прокру�
     })
   }
 
+  async function expectSeparator(visible: boolean) {
+    const bar = page.locator('.back-bar:visible')
+    await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe(visible ? '1' : '0')
+  }
+
   async function clickBack(name: string) {
     const link = page.getByRole('link', { name })
     await expect(link).toBeInViewport({ ratio: 1 })
@@ -362,17 +367,22 @@ test('ссылки назад остаются сверху при прокру�
 
   const row = page.locator('#story-list a').nth(7)
   await waitForPage('#stories')
+  await expectSeparator(false)
   await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
   const top = await page.evaluate(() => window.scrollY)
   expect(top).toBeGreaterThan(0)
+  await expectSeparator(true)
   await row.click()
   await waitForPage('#detail')
+  await expectSeparator(false)
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await expect(page.locator('#card-title')).not.toBeInViewport()
+  await expectSeparator(true)
   await clickBack('К поздравлениям')
   await waitForPage('#stories')
   await expect(row).toBeFocused()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top)
+  await expectSeparator(true)
   await clickBack('К обложке')
   await expect(page.locator('#cover')).toBeVisible()
 })

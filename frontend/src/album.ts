@@ -52,6 +52,10 @@ function openAlbum() {
   let cancelLoad: (() => void) | undefined
   let position: { top: number, link: HTMLAnchorElement } | undefined
 
+  function updateBackBar() {
+    currentPage?.classList.toggle('is-scrolled', window.scrollY > 1)
+  }
+
   function navigate() {
     cancelLoad?.()
     cancelLoad = undefined
@@ -94,9 +98,11 @@ function openAlbum() {
     const target = restore?.link ?? page
     target.focus({ preventScroll: true })
     window.scrollTo(0, restore?.top ?? 0)
+    updateBackBar()
   }
 
   history.scrollRestoration = 'manual'
+  window.addEventListener('scroll', updateBackBar)
   window.addEventListener('hashchange', navigate)
   navigate()
 }
