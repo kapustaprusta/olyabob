@@ -48,7 +48,7 @@ input::placeholder, textarea::placeholder { color: #757575; opacity: 1 }
 #voice-field:is([data-state="empty"], [data-state="waiting"]) #record-wave { color: #a7a7a7 }
 #voice-time { font-variant-numeric: tabular-nums }
 #voice-field[data-state="recording"] #voice-time { margin-left: auto }
-#record-status { margin: 8px 0 0; font-size: 14px; line-height: 19px }
+#record-status { margin: 8px 0 0 }
 #record-status:empty, #voice-field[hidden] + #record-status { margin: 0 }
 audio { display: block; width: 100%; margin-top: 8px }
 .submit-story { margin: auto 24px 0; padding-top: 20px }
@@ -71,5 +71,6 @@ audio { display: block; width: 100%; margin-top: 8px }
 #confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Unbounded", Arial, sans-serif; letter-spacing: -.02em }
 #confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }
 
-.field-error { margin: 6px 0 0; font-size: 14px; line-height: 19px; color: #b4234a }
+#record-status, .field-error { font-size: 14px; line-height: 19px; color: #b4234a }
+.field-error { margin: 6px 0 0 }
 .field-error:empty { display: none }
