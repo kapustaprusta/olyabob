@@ -24,6 +24,7 @@ services:
       HTTP_ADDR: ":8080"
       ADD_KEY: "${ADD_KEY-demo}"
       ALBUM_KEY: "${ALBUM_KEY-olya}"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       DATABASE_URL: *database_url
     volumes:
       - media_data:/data/media

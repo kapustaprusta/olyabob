@@ -2,8 +2,6 @@ package api
 
 import (
 	"bytes"
-	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
@@ -11,12 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
-	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/kapustaprusta/olyabob/backend/internal/story"
-	"github.com/kapustaprusta/olyabob/backend/migrations"
+	"github.com/kapustaprusta/olyabob/backend/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -59,34 +54,6 @@ func TestAccess(t *testing.T) {
 	}
 }
 
-// Use a fresh schema so these opt-in tests never read or replace existing stories.
-func testAlbum(t *testing.T) (*story.Service, string) {
-	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to run PostgreSQL integration tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	require.NoError(t, err)
-	schema := "album_" + strings.ToLower(rand.Text())
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	_, err = pool.Exec(t.Context(), "CREATE SCHEMA "+schema)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
-		require.NoError(t, err)
-	})
-	require.NoError(t, migrations.Up(t.Context(), pool))
-	dir := t.TempDir()
-	media, err := os.OpenRoot(dir)
-	require.NoError(t, err)
-	t.Cleanup(func() { media.Close() })
-	return story.New(pool, media), dir
-}
-
 func storyID(i int) string {
 	return fmt.Sprintf("fa4ccb4e-7ad3-4061-98ad-%012d", i)
 }
@@ -124,7 +91,7 @@ func call(handler http.Handler, req *http.Request) *httptest.ResponseRecorder {
 }
 
 func TestAlbumPostgres(t *testing.T) {
-	svc, dir := testAlbum(t)
+	svc, dir := testutil.Album(t)
 	h, err := New(svc, "write", "read")
 	require.NoError(t, err)
 	photo, err := os.ReadFile("../../../interactive-mockups/friends-form/example-photo.jpg")

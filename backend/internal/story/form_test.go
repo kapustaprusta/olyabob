@@ -19,6 +19,14 @@ func validForm() *multipart.Form {
 	}
 }
 
+func parseForm(form *multipart.Form) (submission, error) {
+	upload, err := FromForm(form)
+	if err != nil {
+		return submission{}, err
+	}
+	return upload.parse()
+}
+
 func TestParseForm(t *testing.T) {
 	form := validForm()
 	form.Value["sender"] = []string{strings.Repeat("Я", 100)}

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"mime/multipart"
 	"net/http"
 	"os"
 
@@ -49,8 +48,8 @@ func (s *Service) Preview(ctx context.Context) (int, error) {
 
 // Submit keeps each upload private until the database transaction commits.
 // Concurrent requests for the same ID never write to each other's files.
-func (s *Service) Submit(ctx context.Context, form *multipart.Form) (Receipt, bool, error) {
-	p, err := parseForm(form)
+func (s *Service) Submit(ctx context.Context, upload Upload) (Receipt, bool, error) {
+	p, err := upload.parse()
 	if err != nil {
 		return Receipt{}, false, err
 	}
@@ -73,12 +72,12 @@ func (s *Service) Submit(ctx context.Context, form *multipart.Form) (Receipt, bo
 		return Receipt{}, false, err
 	}
 	p.PhotoPath = dir + "/photo"
-	if err := s.saveFile(p.PhotoPath, form.File["photo"][0], false, signature); err != nil {
+	if err := s.saveFile(p.PhotoPath, upload.Photo, false, signature); err != nil {
 		return Receipt{}, false, err
 	}
 	if p.VoiceDurationMs.Valid {
 		p.VoicePath = pgtype.Text{String: dir + "/voice", Valid: true}
-		if err := s.saveFile(p.VoicePath.String, form.File["voice"][0], true, signature); err != nil {
+		if err := s.saveFile(p.VoicePath.String, upload.Voice, true, signature); err != nil {
 			return Receipt{}, false, err
 		}
 	}
@@ -123,22 +122,26 @@ func (s *Service) Submit(ctx context.Context, form *multipart.Form) (Receipt, bo
 	return receipt, err == nil, err
 }
 
-func (s *Service) saveFile(path string, header *multipart.FileHeader, voice bool, signature io.Writer) error {
-	src, err := header.Open()
+func (s *Service) saveFile(path string, open Attachment, voice bool, signature io.Writer) error {
+	src, err := open()
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	if _, err := mediaType(src, voice); err != nil {
-		return err
-	}
-	dst, err := s.media.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	dst, err := s.media.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return err
 	}
 	defer dst.Close()
 	digest := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(dst, digest), src); err != nil {
+	n, err := io.Copy(io.MultiWriter(dst, digest), io.LimitReader(src, MaxFileSize+1))
+	if err != nil {
+		return err
+	}
+	if n > MaxFileSize {
+		return ErrTooLarge
+	}
+	if _, err := mediaType(dst, voice); err != nil {
 		return err
 	}
 	if err := dst.Sync(); err != nil {

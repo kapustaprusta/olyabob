@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/kapustaprusta/olyabob/backend/internal/api"
 	"github.com/kapustaprusta/olyabob/backend/internal/story"
+	"github.com/kapustaprusta/olyabob/backend/internal/telegram"
 )
 
 func main() {
@@ -50,9 +52,23 @@ func run() error {
 		return fmt.Errorf("open media directory: %w", err)
 	}
 	defer media.Close()
-	handler, err := api.New(story.New(pool, media), os.Getenv("ADD_KEY"), os.Getenv("ALBUM_KEY"))
+	stories := story.New(pool, media)
+	addKey := os.Getenv("ADD_KEY")
+	handler, err := api.New(stories, addKey, os.Getenv("ALBUM_KEY"))
 	if err != nil {
 		return err
+	}
+	if token := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")); token != "" {
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			slog.Info("starting Telegram bot")
+			telegram.Run(ctx, token, addKey, stories)
+		}()
+		defer func() {
+			stop()
+			<-stopped
+		}()
 	}
 
 	addr := os.Getenv("HTTP_ADDR")

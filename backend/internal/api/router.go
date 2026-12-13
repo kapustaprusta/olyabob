@@ -22,7 +22,7 @@ import (
 type store interface {
 	CheckStories(context.Context) error
 	Preview(context.Context) (int, error)
-	Submit(context.Context, *multipart.Form) (story.Receipt, bool, error)
+	Submit(context.Context, story.Upload) (story.Receipt, bool, error)
 	ListStories(context.Context) ([]db.ListStoriesRow, error)
 	OpenMedia(context.Context, string, string) (*os.File, string, error)
 }
@@ -137,7 +137,12 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 	defer form.RemoveAll()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	receipt, created, err := s.store.Submit(ctx, form)
+	upload, err := story.FromForm(form)
+	var receipt story.Receipt
+	var created bool
+	if err == nil {
+		receipt, created, err = s.store.Submit(ctx, upload)
+	}
 	switch {
 	case errors.Is(err, story.ErrInvalid):
 		w.WriteHeader(http.StatusBadRequest)

@@ -2,6 +2,7 @@ package story
 
 import (
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/url"
 	"strconv"
@@ -34,12 +35,52 @@ type submission struct {
 	preview *int
 }
 
-func parseForm(form *multipart.Form) (submission, error) {
+// An Attachment opens a fresh stream on each submission, including retries.
+type Attachment func() (io.ReadCloser, error)
+
+type Upload struct {
+	Fields       url.Values
+	Photo, Voice Attachment
+}
+
+func FromForm(form *multipart.Form) (Upload, error) {
+	upload := Upload{Fields: form.Value}
+	for name, files := range form.File {
+		if (name != "photo" && name != "voice") || len(files) != 1 || files[0].Size == 0 {
+			return Upload{}, ErrInvalid
+		}
+		if files[0].Size > MaxFileSize {
+			return Upload{}, ErrTooLarge
+		}
+		open := func() (io.ReadCloser, error) { return files[0].Open() }
+		if name == "photo" {
+			upload.Photo = open
+		} else {
+			upload.Voice = open
+		}
+	}
+	return upload, nil
+}
+
+// ValidField also lets interactive clients check each answer before moving on.
+func ValidField(name, value string) bool {
+	limit, ok := limits[name]
+	if !ok || !utf8.ValidString(value) || strings.ContainsRune(value, 0) || utf8.RuneCountInString(value) > limit {
+		return false
+	}
+	if name == "song_url" && value != "" {
+		u, err := url.Parse(value)
+		return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" &&
+			u.User == nil && strings.IndexFunc(value, unicode.IsSpace) < 0
+	}
+	return true
+}
+
+func (upload Upload) parse() (submission, error) {
 	var p submission
 	fields := make(map[string]string)
-	for name, values := range form.Value {
-		limit, ok := limits[name]
-		if !ok || len(values) != 1 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
+	for name, values := range upload.Fields {
+		if len(values) != 1 {
 			return p, ErrInvalid
 		}
 		value := strings.TrimSpace(values[0])
@@ -47,23 +88,15 @@ func parseForm(form *multipart.Form) (submission, error) {
 			// Browsers send textarea line breaks as CRLF in FormData.
 			value = strings.ReplaceAll(value, "\r\n", "\n")
 		}
-		if utf8.RuneCountInString(value) > limit {
+		if !ValidField(name, value) {
 			return p, ErrInvalid
 		}
 		fields[name] = value
 	}
-	for name, files := range form.File {
-		if (name != "photo" && name != "voice") || len(files) != 1 || files[0].Size == 0 {
-			return p, ErrInvalid
-		}
-		if files[0].Size > MaxFileSize {
-			return p, ErrTooLarge
-		}
-	}
 
 	p.Sender, p.Recipient, p.Title, p.Message = fields["sender"], fields["recipient"], fields["title"], fields["message"]
 	if p.ID.Scan(fields["id"]) != nil || p.ID.String() != strings.ToLower(fields["id"]) ||
-		p.Sender == "" || p.Recipient == "" || p.Title == "" || p.Message == "" || len(form.File["photo"]) == 0 {
+		p.Sender == "" || p.Recipient == "" || p.Title == "" || p.Message == "" || upload.Photo == nil {
 		return p, ErrInvalid
 	}
 
@@ -77,11 +110,6 @@ func parseForm(form *multipart.Form) (submission, error) {
 
 	link := fields["song_url"]
 	if link != "" {
-		u, err := url.Parse(link)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
-			strings.IndexFunc(link, unicode.IsSpace) >= 0 {
-			return p, ErrInvalid
-		}
 		p.SongUrl = pgtype.Text{String: link, Valid: true}
 		p.SongTitle = pgtype.Text{String: fields["song_title"], Valid: fields["song_title"] != ""}
 		p.SongArtist = pgtype.Text{String: fields["song_artist"], Valid: fields["song_artist"] != ""}
@@ -90,7 +118,7 @@ func parseForm(form *multipart.Form) (submission, error) {
 	}
 
 	ms, durationSet := fields["voice_duration_ms"]
-	if len(form.File["voice"]) != 0 {
+	if upload.Voice != nil {
 		duration, err := strconv.ParseUint(ms, 10, 31)
 		if err != nil || link != "" {
 			return p, ErrInvalid

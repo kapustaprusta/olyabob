@@ -1,0 +1,281 @@
+package telegram
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"math"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/kapustaprusta/olyabob/backend/internal/music"
+	"github.com/kapustaprusta/olyabob/backend/internal/story"
+)
+
+type submitter interface {
+	Submit(context.Context, story.Upload) (story.Receipt, bool, error)
+}
+
+type bot struct {
+	client
+	addKey  string
+	stories submitter
+	drafts  map[int64]*draft
+}
+
+type draft struct {
+	updated      time.Time
+	step         int
+	fields       url.Values
+	photo, voice string
+}
+
+const (
+	sender = iota
+	recipient
+	title
+	photo
+	audio
+	greeting
+	review
+)
+
+const (
+	skipButton    = "Без аудио"
+	previewButton = "Предпросмотр"
+	rewriteButton = "Переписать текст"
+	sendButton    = "Добавить в альбом"
+	backButton    = "Назад"
+	cancelButton  = "Отменить"
+	invite        = "Чтобы добавить историю, открой ссылку-приглашение в этот чат и нажми «Старт»."
+)
+
+func Run(ctx context.Context, token, addKey string, stories submitter) {
+	b := bot{newClient(token), addKey, stories, make(map[int64]*draft)}
+	b.poll(ctx)
+}
+
+func (b *bot) poll(ctx context.Context) {
+	var offset int64
+	for ctx.Err() == nil {
+		var updates []update
+		// Acknowledge one step before receiving the next. On restart a whole
+		// completed conversation cannot be replayed as a new draft.
+		err := b.call(ctx, "getUpdates", map[string]any{
+			"offset": offset, "timeout": 30, "limit": 1, "allowed_updates": []string{"message"},
+		}, &updates)
+		maps.DeleteFunc(b.drafts, func(_ int64, d *draft) bool { return time.Since(d.updated) >= 24*time.Hour })
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.WarnContext(ctx, "Telegram polling failed", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+				continue
+			}
+		}
+		for _, u := range updates {
+			if ctx.Err() != nil {
+				return
+			}
+			if u.ID < offset {
+				continue
+			}
+			if m := u.Message; m != nil && m.Chat.Type == "private" {
+				if err := b.handle(ctx, m); err != nil && ctx.Err() == nil {
+					slog.WarnContext(ctx, "Telegram reply failed", "error", err)
+				}
+			}
+			offset = u.ID + 1
+		}
+	}
+}
+
+func (b *bot) handle(ctx context.Context, m *message) error {
+	chat := m.Chat.ID
+	text := strings.TrimSpace(m.Text)
+	if b.addKey == "" {
+		return b.send(ctx, chat, "Приём историй закрыт.")
+	}
+	d := b.drafts[chat]
+	if key, ok := strings.CutPrefix(text, "/start "); ok {
+		if subtle.ConstantTimeCompare([]byte(key), []byte(b.addKey)) != 1 {
+			return b.send(ctx, chat, invite)
+		}
+		if d == nil {
+			d = &draft{fields: url.Values{"id": {uuid.NewString()}}}
+			b.drafts[chat] = d
+		}
+		text = "/start"
+	}
+	if d == nil {
+		return b.send(ctx, chat, invite)
+	}
+	d.updated = time.Now()
+	switch text {
+	case "/start", "/help":
+		return b.prompt(ctx, chat, d)
+	case "/cancel", cancelButton:
+		delete(b.drafts, chat)
+		return b.send(ctx, chat, "Черновик удалён. Начать заново можно по ссылке-приглашению.")
+	case "/back", backButton:
+		if d.step > sender {
+			d.step--
+		}
+		return b.prompt(ctx, chat, d)
+	case "/send", sendButton:
+		if d.step == review {
+			return b.submit(ctx, chat, d)
+		}
+		return b.prompt(ctx, chat, d)
+	case "/skip", skipButton:
+		if d.step != audio {
+			return b.prompt(ctx, chat, d)
+		}
+		text = ""
+	case rewriteButton:
+		if d.step == greeting {
+			d.fields.Del("message")
+		}
+		return b.prompt(ctx, chat, d)
+	case previewButton, "/preview":
+		if d.step == greeting && d.fields.Get("message") != "" {
+			// Telegram can show the original media by ID without downloading it.
+			if err := b.call(ctx, "sendPhoto", map[string]any{"chat_id": chat, "photo": d.photo}, nil); err != nil {
+				slog.WarnContext(ctx, "Telegram photo preview failed", "error", err)
+			}
+			d.step = review
+		}
+		return b.prompt(ctx, chat, d)
+	default:
+		if strings.HasPrefix(text, "/") || (text == "" && len(m.Photo) == 0 && m.Voice == nil) {
+			return b.prompt(ctx, chat, d)
+		}
+	}
+
+	switch d.step {
+	case sender, recipient, title:
+		name := [...]string{"sender", "recipient", "title"}[d.step]
+		if text == "" || !story.ValidField(name, text) {
+			return b.prompt(ctx, chat, d)
+		}
+		d.fields.Set(name, text)
+	case photo:
+		var best file
+		for _, f := range m.Photo {
+			if best.ID == "" || f.Width*f.Height > best.Width*best.Height {
+				best = f
+			}
+		}
+		if best.ID == "" {
+			return b.prompt(ctx, chat, d)
+		}
+		if best.Size > story.MaxFileSize {
+			return b.send(ctx, chat, "Пришли фотографию до 20 МБ.")
+		}
+		d.photo = best.ID
+	case audio:
+		if len(m.Photo) != 0 || !story.ValidField("song_url", text) {
+			return b.send(ctx, chat, "Пришли полную ссылку на песню с https:// или запиши голосовое сообщение.", skipButton, backButton)
+		}
+		if v := m.Voice; v != nil && (v.Size > story.MaxFileSize || v.ID == "" || v.Duration < 0 || v.Duration > math.MaxInt32/1000) {
+			return b.send(ctx, chat, "Пришли голосовое до 20 МБ или пропусти этот шаг.", skipButton)
+		}
+		d.setAudio(ctx, text, m.Voice)
+	case greeting:
+		if text == "" {
+			return b.prompt(ctx, chat, d)
+		}
+		if previous := d.fields.Get("message"); previous != "" {
+			text = previous + "\n\n" + text
+		}
+		if !story.ValidField("message", text) {
+			return b.send(ctx, chat, "Этот фрагмент не поместился. Сократи его, чтобы всё поздравление уложилось в 10 000 символов.", previewButton, rewriteButton, backButton)
+		}
+		d.fields.Set("message", text)
+		return b.prompt(ctx, chat, d)
+	case review:
+		return b.prompt(ctx, chat, d)
+	}
+	d.step++
+	return b.prompt(ctx, chat, d)
+}
+
+func (d *draft) setAudio(ctx context.Context, link string, voice *file) {
+	d.voice = ""
+	for _, field := range []string{"voice_duration_ms", "song_url", "song_title", "song_artist"} {
+		d.fields.Del(field)
+	}
+	if voice != nil {
+		d.voice = voice.ID
+		d.fields.Set("voice_duration_ms", strconv.Itoa(voice.Duration*1000))
+	} else if link != "" {
+		// Keep the same metadata (and submission signature) on every retry.
+		track, _ := music.Lookup(ctx, link)
+		d.fields.Set("song_url", link)
+		d.fields.Set("song_title", track.Title)
+		d.fields.Set("song_artist", track.Artist)
+	}
+}
+
+func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
+	switch d.step {
+	case sender:
+		return b.send(ctx, chat, "Привет! Давай добавим твою историю в альбом Оли.\n\nОт кого она? Например, «Лизы». До 100 символов.\n\n/back — на шаг назад\n/cancel — удалить черновик")
+	case recipient:
+		return b.send(ctx, chat, "Кому адресована история? Например, «Ольчику». До 100 символов.")
+	case title:
+		return b.send(ctx, chat, "Как назовём историю? Например, «До первого автобуса». До 200 символов.")
+	case photo:
+		return b.send(ctx, chat, "Пришли одну фотографию для истории. Выбери в Telegram отправку как фото.")
+	case audio:
+		return b.send(ctx, chat, "Хочешь добавить песню или голосовое? Пришли ссылку на трек, запиши голосовое сообщение или выбери «Без аудио».", skipButton, backButton)
+	case greeting:
+		if d.fields.Get("message") == "" {
+			return b.send(ctx, chat, "Напиши поздравление для Оли. Можно в нескольких сообщениях, всего до 10 000 символов.")
+		}
+		return b.send(ctx, chat, "Текст в черновике. Пришли продолжение или посмотри, что получилось.", previewButton, rewriteButton, backButton)
+	default:
+		sound := "Без аудио"
+		if d.voice != "" {
+			sound = "Голосовое сообщение"
+		} else if link := d.fields.Get("song_url"); link != "" {
+			sound = "Песня · " + link
+		}
+		text := fmt.Sprintf("От кого — %s\nКому — %s\n\n%s\n\n%s\n\nФото прикреплено · %s\n\nДобавить историю в альбом Оли?",
+			d.fields.Get("sender"), d.fields.Get("recipient"), d.fields.Get("title"), d.fields.Get("message"), sound)
+		return b.send(ctx, chat, text, sendButton, backButton, cancelButton)
+	}
+}
+
+func (b *bot) submit(ctx context.Context, chat int64, d *draft) error {
+	saveCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	_, _, err := b.stories.Submit(saveCtx, story.Upload{
+		Fields: d.fields, Photo: b.attachment(saveCtx, d.photo), Voice: b.attachment(saveCtx, d.voice),
+	})
+	switch {
+	case err == nil:
+		delete(b.drafts, chat)
+		return b.send(ctx, chat, "Спасибо! Твоя история в альбоме Оли.")
+	case errors.Is(err, story.ErrTooLarge), errors.Is(err, story.ErrUnsupported):
+		d.step = photo
+		return b.send(ctx, chat, "Не получилось добавить вложение. Пришли фото заново, затем выбери аудио. Каждый файл — до 20 МБ.")
+	case errors.Is(err, story.ErrConflict):
+		delete(b.drafts, chat)
+		return b.send(ctx, chat, "Предыдущая версия этой истории уже в альбоме.")
+	default:
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "Telegram story submission failed", "error", err)
+		}
+		return b.send(ctx, chat, "Не удалось подтвердить отправку. Черновик сохранён, попробуй ещё раз.", sendButton, backButton, cancelButton)
+	}
+}
