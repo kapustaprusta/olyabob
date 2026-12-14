@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,11 +48,13 @@ const (
 	audio
 	greeting
 	review
+	cover
 )
 
 const (
 	skipButton    = "Без аудио"
 	previewButton = "Предпросмотр"
+	coverButton   = "Выбрать обложку"
 	rewriteButton = "Переписать текст"
 	sendButton    = "Добавить в альбом"
 	backButton    = "Назад"
@@ -152,10 +155,7 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		return b.prompt(ctx, chat, d)
 	case previewButton, "/preview":
 		if d.step == greeting && d.fields.Get("message") != "" {
-			if err := b.previewPhotos(ctx, chat, d.photos); err != nil {
-				slog.WarnContext(ctx, "Telegram photo preview failed", "error", err)
-			}
-			d.step = review
+			return b.preview(ctx, chat, d)
 		}
 		return b.prompt(ctx, chat, d)
 	default:
@@ -195,7 +195,20 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		d.fields.Set("message", text)
 		return b.prompt(ctx, chat, d)
 	case review:
+		if text == coverButton && len(d.photos) > 1 {
+			d.step = cover
+		}
 		return b.prompt(ctx, chat, d)
+	case cover:
+		n, err := strconv.Atoi(text)
+		if err != nil || n < 1 || n > len(d.photos) {
+			return b.prompt(ctx, chat, d)
+		}
+		// The first photo is the cover in both the preview and the saved story.
+		selected := d.photos[n-1]
+		copy(d.photos[1:n], d.photos[:n-1])
+		d.photos[0] = selected
+		return b.preview(ctx, chat, d)
 	}
 	d.step++
 	return b.prompt(ctx, chat, d)
@@ -254,6 +267,22 @@ func (d *draft) setAudio(ctx context.Context, link string, voice *file) {
 	}
 }
 
+func (b *bot) preview(ctx context.Context, chat int64, d *draft) error {
+	if err := b.previewPhotos(ctx, chat, d.photos); err != nil {
+		slog.WarnContext(ctx, "Telegram photo preview failed", "error", err)
+	}
+	d.step = review
+	return b.prompt(ctx, chat, d)
+}
+
+func (d *draft) reviewButtons() [][]string {
+	rows := [][]string{{sendButton}}
+	if len(d.photos) > 1 {
+		rows = append(rows, []string{coverButton})
+	}
+	return append(rows, []string{backButton, cancelButton})
+}
+
 func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 	switch d.step {
 	case sender:
@@ -271,6 +300,14 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 			return b.send(ctx, chat, "Напиши поздравление для Оли. Можно в нескольких сообщениях, всего до 10 000 символов.")
 		}
 		return b.send(ctx, chat, "Текст в черновике. Пришли продолжение или посмотри, что получилось.", previewButton, rewriteButton, backButton)
+	case cover:
+		numbers := make([]string, len(d.photos))
+		for i := range numbers {
+			numbers[i] = strconv.Itoa(i + 1)
+		}
+		rows := slices.Collect(slices.Chunk(numbers, 5))
+		text := fmt.Sprintf("Какое фото поставить на обложку? Выбери номер из последнего предпросмотра, от 1 до %d.", len(d.photos))
+		return b.sendRows(ctx, chat, text, append(rows, []string{backButton}))
 	default:
 		sound := "Без аудио"
 		if d.voice != "" {
@@ -278,9 +315,12 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 		} else if link := d.fields.Get("song_url"); link != "" {
 			sound = "Песня · " + link
 		}
-		text := fmt.Sprintf("От кого — %s\nКому — %s\n\n%s\n\n%s\n\nФото — %d · %s\n\nДобавить историю в альбом Оли?",
+		text := fmt.Sprintf("От кого — %s\nКому — %s\n\n%s\n\n%s\n\nФото — %d · %s\n\n",
 			d.fields.Get("sender"), d.fields.Get("recipient"), d.fields.Get("title"), d.fields.Get("message"), len(d.photos), sound)
-		return b.send(ctx, chat, text, sendButton, backButton, cancelButton)
+		if len(d.photos) > 1 {
+			text += "Первое фото — обложка истории.\n\n"
+		}
+		return b.sendRows(ctx, chat, text+"Добавить историю в альбом Оли?", d.reviewButtons())
 	}
 }
 
@@ -306,6 +346,6 @@ func (b *bot) submit(ctx context.Context, chat int64, d *draft) error {
 		if ctx.Err() == nil {
 			slog.WarnContext(ctx, "Telegram story submission failed", "error", err)
 		}
-		return b.send(ctx, chat, "Не удалось подтвердить отправку. Черновик сохранён, попробуй ещё раз.", sendButton, backButton, cancelButton)
+		return b.sendRows(ctx, chat, "Не удалось подтвердить отправку. Черновик сохранён, попробуй ещё раз.", d.reviewButtons())
 	}
 }

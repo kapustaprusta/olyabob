@@ -97,6 +97,67 @@ photoInput.onchange = () => {
   void selectPhotos(files)
 }
 
+function movePhoto(from: number, to: number) {
+  if (from === to || to < 0 || to >= photos.length) return
+  const [photo] = photos.splice(from, 1)
+  photos.splice(to, 0, photo)
+  renderPhotos()
+  changed()
+  photoList.children[to].querySelector('img')!.focus({ preventScroll: true })
+}
+
+function enablePhotoOrder(image: HTMLImageElement, index: number) {
+  let start: PointerEvent | undefined
+  let target: Element | undefined
+
+  function targetAt(event: PointerEvent) {
+    return document.elementFromPoint(event.clientX, event.clientY)?.closest('#photo-list li') ?? undefined
+  }
+
+  function reset() {
+    start = undefined
+    image.classList.remove('dragging')
+    image.style.translate = ''
+    target?.classList.remove('drop-target')
+    target = undefined
+  }
+
+  image.draggable = false
+  image.tabIndex = 0
+  image.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight')
+  image.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return
+    start = event
+    image.focus({ preventScroll: true })
+    image.setPointerCapture(event.pointerId)
+  }
+  image.onpointermove = event => {
+    if (event.pointerId !== start?.pointerId) return
+    const dx = event.clientX - start.clientX
+    const dy = event.clientY - start.clientY
+    if (!image.classList.contains('dragging') && Math.hypot(dx, dy) < 6) return
+    image.classList.add('dragging')
+    image.style.translate = `${dx}px ${dy}px`
+    target?.classList.remove('drop-target')
+    target = targetAt(event)
+    target?.classList.add('drop-target')
+  }
+  image.onpointerup = event => {
+    if (event.pointerId !== start?.pointerId) return
+    const drop = image.classList.contains('dragging') && targetAt(event)
+    reset()
+    if (drop) movePhoto(index, Array.from(photoList.children).indexOf(drop))
+  }
+  image.onpointercancel = image.onlostpointercapture = reset
+  image.onkeydown = event => {
+    if (event.key === 'Escape') reset()
+    if (start || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    movePhoto(index, index + (event.key === 'ArrowLeft' ? -1 : 1))
+  }
+}
+
 function renderPhotos() {
   photoButton.textContent = photos.length ? 'Добавить ещё' : 'Добавить фото'
   photoList.replaceChildren(...photos.map(({ url }, index) => {
@@ -104,6 +165,7 @@ function renderPhotos() {
     const image = new Image()
     image.alt = 'Фото ' + (index + 1)
     image.src = url
+    if (photos.length > 1) enablePhotoOrder(image, index)
     const remove = document.createElement('button')
     remove.type = 'button'
     remove.setAttribute('aria-label', 'Удалить фото ' + (index + 1))

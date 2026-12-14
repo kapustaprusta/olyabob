@@ -73,16 +73,24 @@ func (c client) call(ctx context.Context, method string, params, result any) err
 }
 
 func (c client) send(ctx context.Context, chat int64, text string, buttons ...string) error {
+	var rows [][]string
+	if len(buttons) > 2 {
+		rows = append(rows, buttons[:1])
+		buttons = buttons[1:]
+	}
+	if len(buttons) > 0 {
+		rows = append(rows, buttons)
+	}
+	return c.sendRows(ctx, chat, text, rows)
+}
+
+func (c client) sendRows(ctx context.Context, chat int64, text string, rows [][]string) error {
 	// A review can include a full-length greeting plus all the other fields.
 	runes := []rune(text)
 	for len(runes) > 0 {
 		n := min(4000, len(runes))
 		markup := map[string]any{"remove_keyboard": true}
-		if n == len(runes) && len(buttons) > 0 {
-			rows := [][]string{buttons}
-			if len(buttons) > 2 {
-				rows = [][]string{buttons[:1], buttons[1:]}
-			}
+		if n == len(runes) && len(rows) > 0 {
 			markup = map[string]any{"keyboard": rows, "resize_keyboard": true, "one_time_keyboard": true}
 		}
 		if err := c.call(ctx, "sendMessage", map[string]any{
@@ -103,7 +111,7 @@ func (c client) previewPhotos(ctx context.Context, chat int64, photos []string) 
 	}
 	media := make([]map[string]string, len(photos))
 	for i, id := range photos {
-		media[i] = map[string]string{"type": "photo", "media": id}
+		media[i] = map[string]string{"type": "photo", "media": id, "caption": fmt.Sprintf("Фото %d из %d", i+1, len(photos))}
 	}
 	return c.call(ctx, "sendMediaGroup", map[string]any{"chat_id": chat, "media": media}, nil)
 }

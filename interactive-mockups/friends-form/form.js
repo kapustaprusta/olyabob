@@ -280,6 +280,67 @@ photoFile.onchange = async () => {
   }
 };
 
+function movePhoto(from, to) {
+  if (from === to || to < 0 || to >= photoUrls.length) return;
+  const urls = photoUrls.slice();
+  const [photo] = urls.splice(from, 1);
+  urls.splice(to, 0, photo);
+  setPhotos(urls);
+  photoList.children[to].querySelector('img').focus({ preventScroll: true });
+}
+
+function enablePhotoOrder(image, index) {
+  let start;
+  let target;
+
+  function targetAt(event) {
+    return document.elementFromPoint(event.clientX, event.clientY)?.closest('#photo-list li') ?? undefined;
+  }
+
+  function reset() {
+    start = undefined;
+    image.classList.remove('dragging');
+    image.style.translate = '';
+    target?.classList.remove('drop-target');
+    target = undefined;
+  }
+
+  image.draggable = false;
+  image.tabIndex = 0;
+  image.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight');
+  image.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    start = event;
+    image.focus({ preventScroll: true });
+    image.setPointerCapture(event.pointerId);
+  };
+  image.onpointermove = event => {
+    if (event.pointerId !== start?.pointerId) return;
+    const dx = event.clientX - start.clientX;
+    const dy = event.clientY - start.clientY;
+    if (!image.classList.contains('dragging') && Math.hypot(dx, dy) < 6) return;
+    image.classList.add('dragging');
+    image.style.translate = `${dx}px ${dy}px`;
+    target?.classList.remove('drop-target');
+    target = targetAt(event);
+    target?.classList.add('drop-target');
+  };
+  image.onpointerup = event => {
+    if (event.pointerId !== start?.pointerId) return;
+    const drop = image.classList.contains('dragging') && targetAt(event);
+    reset();
+    if (drop) movePhoto(index, Array.from(photoList.children).indexOf(drop));
+  };
+  image.onpointercancel = image.onlostpointercapture = reset;
+  image.onkeydown = event => {
+    if (event.key === 'Escape') reset();
+    if (start || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    movePhoto(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
+  };
+}
+
 function setPhotos(urls) {
   photoUrls = urls;
   photoStatus.textContent = '';
@@ -290,6 +351,7 @@ function setPhotos(urls) {
     const thumbnail = new Image();
     thumbnail.alt = 'Фото ' + (index + 1);
     thumbnail.src = url;
+    if (urls.length > 1) enablePhotoOrder(thumbnail, index);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.setAttribute('aria-label', 'Удалить фото ' + (index + 1));

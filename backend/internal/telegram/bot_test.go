@@ -23,7 +23,9 @@ import (
 type stubAPI struct {
 	t         *testing.T
 	replies   []string
+	keyboard  [][]string
 	photos    []string
+	captions  []string
 	updates   []json.RawMessage
 	offset    int64
 	cancel    context.CancelFunc
@@ -54,7 +56,7 @@ func (s *stubAPI) RoundTrip(req *http.Request) (*http.Response, error) {
 	case "/bottest/sendMediaGroup":
 		var msg struct {
 			Chat  int64 `json:"chat_id"`
-			Media []struct{ Type, Media string }
+			Media []struct{ Type, Media, Caption string }
 		}
 		require.NoError(t, json.NewDecoder(req.Body).Decode(&msg))
 		require.Positive(t, msg.Chat)
@@ -63,17 +65,20 @@ func (s *stubAPI) RoundTrip(req *http.Request) (*http.Response, error) {
 		for _, item := range msg.Media {
 			require.Equal(t, "photo", item.Type)
 			s.photos = append(s.photos, item.Media)
+			s.captions = append(s.captions, item.Caption)
 		}
 		body = `{"ok":true,"result":[]}`
 	case "/bottest/sendMessage":
 		var msg struct {
-			Chat int64 `json:"chat_id"`
-			Text string
+			Chat   int64 `json:"chat_id"`
+			Text   string
+			Markup struct{ Keyboard [][]string } `json:"reply_markup"`
 		}
 		require.NoError(t, json.NewDecoder(req.Body).Decode(&msg))
 		require.Positive(t, msg.Chat)
 		require.LessOrEqual(t, utf8.RuneCountInString(msg.Text), 4096)
 		s.replies = append(s.replies, msg.Text)
+		s.keyboard = msg.Markup.Keyboard
 		body = `{"ok":true,"result":{}}`
 	case "/bottest/getFile":
 		var f file
@@ -170,6 +175,9 @@ func TestReviewAndRetry(t *testing.T) {
 	require.Empty(t, store.uploads)
 	require.Empty(t, tg.downloads)
 	require.Equal(t, []string{"image", "image"}, tg.photos)
+	require.Equal(t, [][]string{{sendButton}, {backButton, cancelButton}}, tg.keyboard)
+	b.answer(t, 11, message{Text: coverButton})
+	require.Equal(t, review, d.step)
 
 	b.answer(t, 11, message{Text: sendButton})
 	require.Same(t, d, b.drafts[11])
@@ -181,6 +189,40 @@ func TestReviewAndRetry(t *testing.T) {
 	require.Len(t, store.uploads, 2)
 	require.Equal(t, id, store.uploads[1].Fields.Get("id"))
 	require.Nil(t, store.uploads[1].Voice)
+	require.Empty(t, b.drafts)
+}
+
+func TestChooseCover(t *testing.T) {
+	store := &recorder{err: errors.New("temporary error")}
+	b, tg := testBot(t, store)
+	b.answer(t, 11, message{Text: "/start write"}, message{Text: "Лизы"}, message{Text: "Оле"}, message{Text: "Лето"},
+		message{MediaGroupID: "g", Photo: []file{{ID: "a"}}}, message{MediaGroupID: "g", Photo: []file{{ID: "b"}}},
+		message{Photo: []file{{ID: "c"}}}, message{Text: skipButton}, message{Text: "Ура!"}, message{Text: previewButton})
+	d := b.drafts[11]
+	require.Equal(t, []string{"a", "b", "c"}, tg.photos)
+	require.Equal(t, []string{"Фото 1 из 3", "Фото 2 из 3", "Фото 3 из 3"}, tg.captions)
+	require.Contains(t, tg.keyboard, []string{coverButton})
+
+	b.answer(t, 11, message{Text: coverButton}, message{Text: "0"}, message{Text: "4"}, message{Text: "нет"}, message{Text: "/send"})
+	require.Equal(t, cover, d.step)
+	require.Equal(t, [][]string{{"1", "2", "3"}, {backButton}}, tg.keyboard)
+	require.Empty(t, store.uploads)
+	b.answer(t, 11, message{Text: backButton})
+	require.Equal(t, review, d.step)
+	require.Equal(t, []string{"a", "b", "c"}, d.photos)
+
+	b.answer(t, 11, message{Text: coverButton}, message{Text: "3"})
+	require.Equal(t, review, d.step)
+	require.Equal(t, []string{"c", "a", "b"}, tg.photos[3:])
+	b.answer(t, 11, message{Text: coverButton}, message{Text: "2"})
+	require.Equal(t, []string{"a", "c", "b"}, tg.photos[6:])
+	require.Empty(t, tg.downloads)
+	b.answer(t, 11, message{Text: sendButton})
+	require.Equal(t, []string{"a", "c", "b"}, b.drafts[11].photos)
+	require.Contains(t, tg.keyboard, []string{coverButton})
+	store.err = nil
+	b.answer(t, 11, message{Text: sendButton})
+	require.Len(t, store.uploads, 2)
 	require.Empty(t, b.drafts)
 }
 
@@ -213,6 +255,11 @@ func TestPhotoGroupLimitAndReplacement(t *testing.T) {
 	require.Equal(t, "replacement", tg.photos[0])
 	require.Equal(t, "next8", tg.photos[9])
 	require.Empty(t, tg.downloads)
+	b.answer(t, 11, message{Text: coverButton})
+	require.Equal(t, [][]string{{"1", "2", "3", "4", "5"}, {"6", "7", "8", "9", "10"}, {backButton}}, tg.keyboard)
+	b.answer(t, 11, message{Text: "10"})
+	require.Equal(t, "next8", tg.photos[10])
+	require.Equal(t, tg.photos[:9], tg.photos[11:])
 }
 
 func TestPollToAlbumPostgres(t *testing.T) {
@@ -238,14 +285,16 @@ func TestPollToAlbumPostgres(t *testing.T) {
 		{"update_id":108,"message":{"chat":{"type":"private","id":8},"voice":{"file_id":"voice","duration":5}}},
 		{"update_id":109,"message":{"chat":{"type":"private","id":8},"text":"С днём рождения!"}},
 		{"update_id":110,"message":{"chat":{"type":"private","id":8},"text":"Предпросмотр"}},
-		{"update_id":111,"message":{"chat":{"type":"private","id":8},"text":"Добавить в альбом"}},
-		{"update_id":112,"message":{"chat":{"type":"private","id":8},"text":"/send"}}
+		{"update_id":111,"message":{"chat":{"type":"private","id":8},"text":"Выбрать обложку"}},
+		{"update_id":112,"message":{"chat":{"type":"private","id":8},"text":"3"}},
+		{"update_id":113,"message":{"chat":{"type":"private","id":8},"text":"Добавить в альбом"}},
+		{"update_id":114,"message":{"chat":{"type":"private","id":8},"text":"/send"}}
 	]`), &tg.updates))
 	b.poll(ctx)
-	require.EqualValues(t, 113, tg.offset)
+	require.EqualValues(t, 115, tg.offset)
 	require.Empty(t, b.drafts)
-	require.Equal(t, []string{"full", "a", "b"}, tg.photos)
-	require.Equal(t, []string{"full", "a", "b", "voice"}, tg.downloads)
+	require.Equal(t, []string{"full", "a", "b", "b", "full", "a"}, tg.photos)
+	require.Equal(t, []string{"b", "full", "a", "voice"}, tg.downloads)
 	require.Contains(t, tg.replies, "Спасибо! Твоя история в альбоме Оли.")
 
 	h, err := api.New(stories, "write", "read")
@@ -272,11 +321,11 @@ func TestPollToAlbumPostgres(t *testing.T) {
 	require.Equal(t, "Оле", c.Recipient)
 	require.Equal(t, "Лето", c.Title)
 	require.Equal(t, "С днём рождения!", c.Message)
-	require.Equal(t, jpeg, get(c.Photo.URL).Body.Bytes())
+	require.Equal(t, tg.files["b"], get(c.Photo.URL).Body.String())
 	require.Len(t, c.Photos, 3)
 	require.Equal(t, c.Photo, c.Photos[0])
-	require.Equal(t, tg.files["a"], get(c.Photos[1].URL).Body.String())
-	require.Equal(t, tg.files["b"], get(c.Photos[2].URL).Body.String())
+	require.Equal(t, jpeg, get(c.Photos[1].URL).Body.Bytes())
+	require.Equal(t, tg.files["a"], get(c.Photos[2].URL).Body.String())
 	require.Equal(t, "voice", c.Audio.Kind)
 	require.Equal(t, 5.0, c.Audio.Duration)
 	voice := get(c.Audio.URL)
