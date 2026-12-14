@@ -193,6 +193,8 @@ Caddy перенаправляет HTTP на HTTPS, сохраняет серт�
 
 Чтобы проверить альбом без интернета, открой [форму](./interactive-mockups/friends-form.html), нажми «Заполнить примером», замени ссылку в поле «Музыка» на [ссылку на DIVA](https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG) и открой предпросмотр.
 
+Чтобы посмотреть пример с плейлистом без интернета, в пустой форме нажми «С плейлистом», затем «Предпросмотр». Под названием Today’s Hits появится подпись «Плейлист», как в [карточке Лизы в Figma](https://www.figma.com/design/EA7rXNatY3QtFVQA5mDKaA/olyabob?node-id=313-217).
+
 Чтобы пересобрать [альбом](./interactive-mockups/album/) и [форму](./interactive-mockups/friends-form/) из исходников, выполни в корне проекта `python3 interactive-mockups/album/build.py`. Скрипт обновит `interactive-mockups/album.html` и `interactive-mockups/friends-form.html`.
 
 ### Запуск на Mac

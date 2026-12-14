@@ -19,6 +19,7 @@ const photoList = byId('photo-list');
 const photoStatus = byId('photo-status');
 const maxPhotos = 10;
 const fillExample = byId('fill-example');
+const fillPlaylist = byId('fill-playlist');
 const previewButton = byId('preview-button');
 const recorderButton = byId('record');
 const recordStatus = byId('record-status');
@@ -37,11 +38,13 @@ const voiceTime = byId('voice-time');
 const replay = byId('voice-replay');
 const songBadge = byId('song-badge');
 const demoSong = {title: 'Heavy Wave', artist: 'Motorama'};
+const demoPlaylist = 'https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb';
 const songMetadata = new Map([
   ['https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79', demoSong],
   ['https://open.spotify.com/track/6nk1JuxsAZzxuQdqvyBkZI', demoSong],
   ['https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG', {title: 'DIVA', artist: 'CREAM SODA'}],
   ['https://music.apple.com/us/song/1497071831', demoSong],
+  [songReference(new URL(demoPlaylist)).key, {title: 'Today’s Hits'}],
 ]);
 let metadataRequest;
 let pendingMetadata;
@@ -61,7 +64,7 @@ if (!recordingSupported) {
 for (const field of [...requiredTextFields, song]) {
   field.addEventListener('focus', () => field.classList.toggle('just-focused', field.value === ''));
   field.addEventListener('input', () => field.classList.remove('just-focused'));
-  field.addEventListener('input', updatePreviewButton);
+  field.addEventListener('input', updateButtons);
   field.addEventListener('blur', () => field.classList.remove('just-focused'));
 }
 
@@ -191,10 +194,15 @@ async function showSong(url) {
   }
 }
 
-function updatePreviewButton() {
+function updateButtons() {
+  const busy = photoFile.disabled || Boolean(capture);
+  const customSong = song.value.trim() !== '' && song.value !== song.placeholder && song.value !== demoPlaylist;
+  fillExample.disabled = busy;
+  fillPlaylist.disabled = busy || customSong;
+  fillPlaylist.title = customSong ? 'Чтобы подставить плейлист, очисти поле «Музыка».' : '';
   const missingText = requiredTextFields.some(field => !field.value.trim());
   const invalidSong = audioKind === 'song' && song.value.trim() !== '' && !songUrl();
-  previewButton.disabled = missingText || !photoUrls.length || photoFile.disabled || Boolean(capture) || invalidSong;
+  previewButton.disabled = missingText || !photoUrls.length || busy || invalidSong;
 }
 
 function updateAudio() {
@@ -205,7 +213,6 @@ function updateAudio() {
   byId('choose-song').setAttribute('aria-pressed', String(music));
   byId('choose-voice').setAttribute('aria-pressed', String(!music));
   byId('choose-song').disabled = Boolean(active);
-  fillExample.disabled = Boolean(capture) || photoFile.disabled;
   voiceField.dataset.state = state;
   voiceField.hidden = !recordingSupported && !saved;
   recorderButton.setAttribute('aria-disabled', String(state === 'waiting' || active?.state === 'inactive'));
@@ -221,7 +228,7 @@ function updateAudio() {
   }
   byId('song-panel').hidden = !music;
   byId('voice-panel').hidden = music;
-  updatePreviewButton();
+  updateButtons();
 }
 
 backToStory.onclick = () => {
@@ -258,8 +265,8 @@ photoFile.onchange = async () => {
     return;
   }
   photoStatus.textContent = '';
-  photoButton.disabled = photoFile.disabled = fillExample.disabled = true;
-  updatePreviewButton();
+  photoButton.disabled = photoFile.disabled = true;
+  updateButtons();
   const urls = files.map(file => URL.createObjectURL(file));
   try {
     for (const url of urls) {
@@ -273,8 +280,7 @@ photoFile.onchange = async () => {
     photoStatus.textContent = 'Не удалось открыть выбранные фото. Проверь файлы и попробуй ещё раз.';
   } finally {
     photoButton.disabled = photoFile.disabled = false;
-    fillExample.disabled = Boolean(capture);
-    updatePreviewButton();
+    updateButtons();
   }
 };
 
@@ -361,7 +367,7 @@ function setPhotos(urls) {
     item.append(thumbnail, remove);
     return item;
   }));
-  updatePreviewButton();
+  updateButtons();
 }
 
 function formatTime(seconds) {
@@ -463,12 +469,18 @@ function setRecording(url, levels, seconds = 0) {
   updatePlayback();
 }
 
-fillExample.onclick = () => {
+fillExample.onclick = fillPlaylist.onclick = event => {
   for (const field of requiredTextFields) {
     if (!field.value.trim()) field.value = field.dataset.example ?? field.placeholder;
   }
   if (!photoUrls.length) setPhotos([fillExample.dataset.photo, fillExample.dataset.extraPhoto]);
-  if (audioKind === 'song' && !song.value.trim()) song.value = song.placeholder;
+  if (event.currentTarget === fillPlaylist) {
+    replay.pause();
+    audioKind = 'song';
+    song.value = demoPlaylist;
+  } else if (audioKind === 'song' && (!song.value.trim() || song.value === demoPlaylist)) {
+    song.value = song.placeholder;
+  }
   if (audioKind === 'voice' && !voiceUrl) {
     const levels = fillExample.dataset.voiceRms.split(' ').map(Number);
     setRecording(fillExample.dataset.voice, levels, Number(fillExample.dataset.voiceSeconds));
