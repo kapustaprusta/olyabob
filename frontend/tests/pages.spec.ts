@@ -603,6 +603,65 @@ test('список и карточка загружают только мини�
   expect(large()).toEqual(['/full/2', '/full/1'])
 })
 
+test('загруженные оригиналы повторно открываются без миниатюры и индикатора до выхода из истории', async ({ page }) => {
+  const photos = [1, 2].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
+  const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  await page.route('**/small/*', route => route.fulfill({ path: cake }))
+  const requests: string[] = []
+  await page.route('**/full/*', route => {
+    const path = new URL(route.request().url()).pathname
+    requests.push(path)
+    return route.fulfill({ path: path === '/full/1' ? cake : train, headers: { 'Cache-Control': 'no-store' } })
+  })
+
+  await page.goto('/album/olya#story/1')
+  const cover = page.locator('#photo-open img')
+  const frame = page.locator('#viewer-frame')
+  const image = frame.locator('img')
+  await cover.click()
+  await expect(image).toHaveAttribute('src', '/full/1')
+  const first = await image.elementHandle()
+  await page.keyboard.press('ArrowRight')
+  await expect(image).toHaveAttribute('src', '/full/2')
+  const second = await image.elementHandle()
+
+  // Capture even a loading state that disappears before the next browser paint.
+  const changes = await frame.evaluateHandle(el => {
+    const log: string[] = []
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (record.attributeName) log.push(record.attributeName)
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLImageElement) log.push(node.getAttribute('src')!)
+        }
+      }
+    }).observe(el, { attributeFilter: ['aria-busy'], childList: true })
+    return log
+  })
+  await page.keyboard.press('ArrowLeft')
+  await expect(image).toHaveAttribute('src', '/full/1')
+  expect(await changes.jsonValue()).toEqual(['/full/1'])
+  expect(await image.evaluate((el, original) => el === original, first)).toBe(true)
+
+  await page.keyboard.press('Escape')
+  await cover.click()
+  await expect(image).toHaveAttribute('src', '/full/1')
+  expect(await image.evaluate((el, original) => el === original, first)).toBe(true)
+  await page.keyboard.press('ArrowRight')
+  await expect(image).toHaveAttribute('src', '/full/2')
+  expect(await image.evaluate((el, original) => el === original, second)).toBe(true)
+  expect(await changes.jsonValue()).not.toContain('aria-busy')
+  expect(requests).toEqual(['/full/1', '/full/2'])
+
+  await page.keyboard.press('Escape')
+  await page.getByText('К историям').click()
+  await page.locator('#story-list a').click()
+  await cover.click()
+  await expect(image).toHaveAttribute('src', '/full/1')
+  expect(await image.evaluate((el, original) => el === original, first)).toBe(false)
+})
+
 test('список готовит только соседние миниатюры видимых историй и учитывает экономию трафика', async ({ page }) => {
   const stories = Array.from({ length: 10 }, (_, i) => {
     const photos = [1, 2, 3, 4].map(n => ({
@@ -742,6 +801,14 @@ test('в просмотре поздние ответы не заменяют в
   await expect(cover).toBeVisible()
   await expect(counter).toHaveText('3/3')
   await expect(page.getByText('Фото недоступно')).toBeHidden()
+
+  // A failed original must still be retried on the next visit.
+  await page.route('**/full/3', route => route.fulfill({ path: photo }))
+  await page.locator('#photo-prev').click()
+  await expect(cover).toHaveAttribute('src', '/full/2')
+  await page.locator('#photo-next').click()
+  await expect(cover).toHaveAttribute('src', '/full/3')
+  await expect(frame).not.toHaveAttribute('aria-busy')
 })
 
 test('пока загружается следующее фото, вертикальный снимок сохраняет масштаб и номер', async ({ page }) => {

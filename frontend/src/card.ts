@@ -64,6 +64,8 @@ const frame = byId('viewer-frame')
 // Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
 const thumbnails = new Map<string, HTMLImageElement>()
 const thumbnailLimit = 20
+// Keep only successfully decoded originals from the current story (up to ten).
+const originals = new Map<string, HTMLImageElement>()
 const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
 let pendingPhoto: { original?: HTMLImageElement } | undefined
 let photos: Photo[] = []
@@ -136,10 +138,13 @@ async function showPhoto(position: number) {
   cancelPhoto()
   index = (position + photos.length) % photos.length
   const photo = photos[index]
-  const current = byId<HTMLImageElement>('cover-photo')
-  const keep = viewer.open && visibleIndex === index && !current.hidden
-  if (keep && current.getAttribute('src') === photo.url) return
+  const cached = viewer.open && originals.get(photo.url)
+  if (cached) {
+    displayPhoto(cached)
+    return
+  }
 
+  const keep = viewer.open && visibleIndex === index && !byId('cover-photo').hidden
   const busy = viewer.open ? frame : counter
   busy.setAttribute('aria-busy', 'true')
   const request = { original: viewer.open ? loadImage(photo.url, 'high') : undefined }
@@ -163,6 +168,7 @@ async function showPhoto(position: number) {
   if (pendingPhoto !== request) return
   pendingPhoto = undefined
   busy.removeAttribute('aria-busy')
+  if (request.original && !next.hidden) originals.set(photo.url, next)
   if (!next.hidden || (!keep && byId('cover-photo') !== thumb)) displayPhoto(next)
 }
 
@@ -278,6 +284,7 @@ audioBadge.onclick = voice.toggle
 
 export function stopCard() {
   closeViewer()
+  originals.clear()
   photos = []
   swipe = undefined
   cancelPhoto()
