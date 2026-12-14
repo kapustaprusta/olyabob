@@ -67,7 +67,17 @@ function closePhotoViewer() {
   songBadge.before(missingPhoto, photoControls);
   photoViewer.close();
 }
-document.getElementById('photo-close').onclick = closePhotoViewer;
+
+let backdropPress;
+photoViewer.addEventListener('pointerdown', event => {
+  backdropPress = event.isPrimary && event.target === photoViewer ? event : undefined;
+});
+photoViewer.onclick = event => {
+  if (!backdropPress || event.target !== photoViewer) return;
+  const {clientX, clientY} = event;
+  if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
+  if (document.elementFromPoint(clientX, clientY) === photoViewer) closePhotoViewer();
+};
 photoViewer.oncancel = event => {
   event.preventDefault();
   closePhotoViewer();

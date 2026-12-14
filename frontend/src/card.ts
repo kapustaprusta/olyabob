@@ -214,7 +214,17 @@ export function enablePhotoViewer() {
     viewer.showModal()
     showPhoto(visibleIndex)
   }
-  byId('photo-close').onclick = closeViewer
+  // Pointer capture can send a click on the photo to the dialog. Only dismiss a tap on the backdrop.
+  let backdropPress: PointerEvent | undefined
+  viewer.addEventListener('pointerdown', event => {
+    backdropPress = event.isPrimary && event.target === viewer ? event : undefined
+  })
+  viewer.onclick = event => {
+    if (!backdropPress || event.target !== viewer) return
+    const { clientX, clientY } = event
+    if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return
+    if (document.elementFromPoint(clientX, clientY) === viewer) closeViewer()
+  }
   viewer.oncancel = event => {
     event.preventDefault()
     closeViewer()

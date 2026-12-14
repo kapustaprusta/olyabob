@@ -603,13 +603,15 @@ li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
   border: 0;
   background: transparent;
   color: white;
+  cursor: zoom-out;
   touch-action: pan-y pinch-zoom;
 }
 /* WebKit may skip backdrop-filter on ::backdrop. Modal dialogs render above the filtered page. */
 body:has(#photo-viewer[open]) { filter: blur(8px) }
 #photo-viewer::backdrop { background: rgb(25 20 30 / 48%) }
 #photo-viewer[open] { display: flex; align-items: center; justify-content: center }
-#viewer-frame { position: relative }
+#photo-viewer:focus { outline: none }
+#viewer-frame { position: relative; cursor: default }
 #photo-viewer img {
   display: block;
   max-width: 100cqw;
@@ -625,21 +627,8 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
   pointer-events: none;
 }
 #photo-viewer #photo-controls { position: absolute; inset: 0 }
-#photo-close {
-  position: absolute;
-  top: max(8px, env(safe-area-inset-top));
-  right: max(8px, env(safe-area-inset-right));
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(16 15 19 / 60%);
-  color: white;
-}
 #photo-viewer button:focus-visible { outline-color: white }
-#detail.pointer-focus :is(#photo-open, #photo-close, #photo-controls button):focus { outline: none }
+#detail.pointer-focus :is(#photo-open, #photo-controls button):focus { outline: none }
 .cover-burst {
   left: 33.3333%;
   top: 7.619%;
@@ -861,10 +850,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             </div>
             <figcaption id="caption"></figcaption>
           </figure>
-          <dialog id="photo-viewer" aria-label="Просмотр фото">
-            <button type="button" id="photo-close" aria-label="Закрыть" autofocus>
-              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            </button>
+          <dialog id="photo-viewer" aria-label="Просмотр фото" aria-description="Чтобы закрыть просмотр, нажми за пределами фото или используй клавишу Escape." autofocus>
             <div id="viewer-frame"></div>
           </dialog>
           <p id="audio-status" role="status"></p>
@@ -1049,7 +1035,17 @@ function closePhotoViewer() {
   songBadge.before(missingPhoto, photoControls);
   photoViewer.close();
 }
-document.getElementById('photo-close').onclick = closePhotoViewer;
+
+let backdropPress;
+photoViewer.addEventListener('pointerdown', event => {
+  backdropPress = event.isPrimary && event.target === photoViewer ? event : undefined;
+});
+photoViewer.onclick = event => {
+  if (!backdropPress || event.target !== photoViewer) return;
+  const {clientX, clientY} = event;
+  if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
+  if (document.elementFromPoint(clientX, clientY) === photoViewer) closePhotoViewer();
+};
 photoViewer.oncancel = event => {
   event.preventDefault();
   closePhotoViewer();

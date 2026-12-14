@@ -19,13 +19,15 @@
   border: 0;
   background: transparent;
   color: white;
+  cursor: zoom-out;
   touch-action: pan-y pinch-zoom;
 }
 /* WebKit may skip backdrop-filter on ::backdrop. Modal dialogs render above the filtered page. */
 body:has(#photo-viewer[open]) { filter: blur(8px) }
 #photo-viewer::backdrop { background: rgb(25 20 30 / 48%) }
 #photo-viewer[open] { display: flex; align-items: center; justify-content: center }
-#viewer-frame { position: relative }
+#photo-viewer:focus { outline: none }
+#viewer-frame { position: relative; cursor: default }
 #photo-viewer img {
   display: block;
   max-width: 100cqw;
@@ -41,21 +43,8 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
   pointer-events: none;
 }
 #photo-viewer #photo-controls { position: absolute; inset: 0 }
-#photo-close {
-  position: absolute;
-  top: max(8px, env(safe-area-inset-top));
-  right: max(8px, env(safe-area-inset-right));
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(16 15 19 / 60%);
-  color: white;
-}
 #photo-viewer button:focus-visible { outline-color: white }
-#detail.pointer-focus :is(#photo-open, #photo-close, #photo-controls button):focus { outline: none }
+#detail.pointer-focus :is(#photo-open, #photo-controls button):focus { outline: none }
 .cover-burst {
   left: 33.3333%;
   top: 7.619%;

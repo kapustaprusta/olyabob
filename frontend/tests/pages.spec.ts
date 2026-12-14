@@ -804,7 +804,7 @@ test('карусель листается с клавиатуры, свайпо�
   await expect(page.locator('#photo-controls')).toBeHidden()
 })
 
-test('фото увеличивается на размытом фоне, после Esc карточка показывает выбранный кадр', async ({ page }) => {
+test('фото увеличивается на размытом фоне, после Esc карточка показывает выбранный кадр', async ({ page, browserName }) => {
   const viewport = { width: 960, height: 720 }
   await page.setViewportSize(viewport)
   const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, displayUrl: '/slide/' + i }))
@@ -828,6 +828,10 @@ test('фото увеличивается на размытом фоне, пос
   const viewer = page.getByRole('dialog')
   const image = viewer.locator('img')
   await expect(image).toHaveAttribute('src', '/full/2')
+  await expect(viewer.getByRole('button')).toHaveCount(2)
+  // Browsers initially focus either the dialog or its first enabled arrow.
+  await expect(page.locator('#photo-viewer:focus-within')).toBeVisible()
+  await expect(page.locator(':focus')).toHaveCSS('outline-style', 'none')
   await expect(image).toBeVisible()
   await expect(image).toHaveCSS('object-fit', 'contain')
   expect(await viewer.boundingBox()).toEqual({ x: 0, y: 0, ...viewport })
@@ -864,6 +868,19 @@ test('фото увеличивается на размытом фоне, пос
   }
 
   await checkControls(4 / 5)
+  await image.click()
+  await expect(viewer).toBeVisible()
+  await viewer.click({ position: { x: 10, y: viewport.height / 2 } })
+  await expect(viewer).toBeHidden()
+  const open = page.getByRole('button', { name: 'Увеличить фото' })
+  await expect(open).toBeFocused()
+  await expect(open).toHaveCSS('outline-style', 'none')
+
+  await page.keyboard.press('Enter')
+  await expect(image).toHaveAttribute('src', '/full/2')
+  // WebKit on macOS uses Option+Tab to include buttons in keyboard navigation.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  await expect(viewer.locator('button:focus')).toHaveCSS('outline-style', 'solid')
   await viewer.getByRole('button', { name: 'Следующее фото' }).click()
   await expect(image).toHaveAttribute('src', '/full/3')
   await checkControls(1)
@@ -882,36 +899,34 @@ test('фото увеличивается на размытом фоне, пос
   await expect(page.locator('#photo-position')).toHaveText('3/3')
 })
 
-test('одиночное фото открывается без стрелок, рамка фокуса видна только с клавиатуры', async ({ page }) => {
-  const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
-  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
-  await page.route('**/photo', route => route.fulfill({ path: photo }))
-  await page.goto('/album/olya#story/1')
-  const open = page.getByRole('button', { name: 'Увеличить фото' })
-  const viewer = page.getByRole('dialog')
-  const close = viewer.getByRole('button', { name: 'Закрыть' })
+test.describe('просмотр одиночного фото', () => {
+  test.use({ hasTouch: true })
 
-  await page.locator('#cover-photo').click()
-  await expect(viewer.locator('img')).toHaveAttribute('src', '/photo')
-  await expect(viewer.getByRole('button')).toHaveCount(1)
-  await expect(close).toBeFocused()
-  await expect(close).toHaveCSS('outline-style', 'none')
-  await close.click()
-  await expect(viewer).toBeHidden()
-  await expect(open).toBeFocused()
-  await expect(open).toHaveCSS('outline-style', 'none')
+  test('одиночное фото открывается без кнопок и закрывается касанием фона или Esc', async ({ page }) => {
+    const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+    await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+    await page.route('**/photo', route => route.fulfill({ path: photo }))
+    await page.goto('/album/olya#story/1')
+    const open = page.getByRole('button', { name: 'Увеличить фото' })
+    const viewer = page.getByRole('dialog')
+    const image = viewer.locator('img')
 
-  await page.keyboard.press('Enter')
-  await expect(close).toBeFocused()
-  await expect(close).toHaveCSS('outline-style', 'solid')
-  await page.keyboard.press('Enter')
-  await expect(open).toBeFocused()
-  await expect(open).toHaveCSS('outline-style', 'solid')
+    await page.locator('#cover-photo').tap()
+    await expect(image).toHaveAttribute('src', '/photo')
+    await expect(viewer.getByRole('button')).toHaveCount(0)
+    await image.tap()
+    await expect(viewer).toBeVisible()
+    await viewer.tap({ position: { x: 195, y: 10 } })
+    await expect(viewer).toBeHidden()
+    await expect(open).toBeFocused()
+    await expect(open).toHaveCSS('outline-style', 'none')
 
-  await page.keyboard.press('Enter')
-  await close.click()
-  await expect(open).toBeFocused()
-  await expect(open).toHaveCSS('outline-style', 'none')
+    await page.keyboard.press('Enter')
+    await expect(viewer).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+    await expect(open).toHaveCSS('outline-style', 'solid')
+  })
 })
 
 test('«Погнали!» и возврат из карточки по ссылке или через браузер обновляют список', async ({ page }) => {
