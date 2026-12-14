@@ -13,6 +13,7 @@ export type Story = {
   title: string
   message: string
   photo: { url: string }
+  photos?: { url: string }[]
   audio: Song | Voice | null
 }
 
@@ -52,6 +53,48 @@ const status = byId('audio-status')
 const voice = player('cover-voice', 'audio-badge', 'voice-duration', 'cover-wave', 'audio-status')
 const wave = byId('cover-wave').querySelector('path')!
 const defaultWave = wave.getAttribute('d')!
+const photo = byId<HTMLImageElement>('cover-photo')
+const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
+const controls = byId('photo-controls')
+let photos: { url: string }[] = []
+let index = 0
+let swipe: PointerEvent | undefined
+
+function showPhoto(position: number) {
+  index = (position + photos.length) % photos.length
+  missing.hidden = true
+  photo.hidden = false
+  photo.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
+  photo.src = photos[index].url
+  byId('photo-position').textContent = `${index + 1} / ${photos.length}`
+}
+
+photo.onerror = () => {
+  photo.hidden = true
+  missing.hidden = false
+}
+byId('photo-prev').onclick = () => showPhoto(index - 1)
+byId('photo-next').onclick = () => showPhoto(index + 1)
+
+document.addEventListener('keydown', event => {
+  if (photos.length < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1))
+})
+media.onpointerdown = event => {
+  if (photos.length < 2 || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button,a')) return
+  swipe = event
+  media.setPointerCapture(event.pointerId)
+}
+media.onpointercancel = () => { swipe = undefined }
+media.onpointerup = event => {
+  if (!swipe || swipe.pointerId !== event.pointerId) return
+  const dx = event.clientX - swipe.clientX
+  const dy = event.clientY - swipe.clientY
+  swipe = undefined
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) showPhoto(index + (dx < 0 ? 1 : -1))
+}
 
 function fitCaption() {
   if (!media.clientHeight) return
@@ -82,6 +125,10 @@ export function showSong(song: Song) {
 audioBadge.onclick = voice.toggle
 
 export function stopCard() {
+  photos = []
+  swipe = undefined
+  photo.removeAttribute('src')
+  controls.hidden = true
   songBadge.hidden = audioBadge.hidden = true
   songBadge.removeAttribute('href')
   voice.clear()
@@ -91,7 +138,9 @@ export function stopCard() {
 export function renderCard(story: Story) {
   stopCard()
   applyPalette(byId('preview'), story.palette)
-  byId<HTMLImageElement>('cover-photo').src = story.photo.url
+  photos = story.photos?.length ? story.photos : [story.photo]
+  controls.hidden = photos.length < 2
+  showPhoto(0)
   caption.textContent = story.recipient + ' ' + signature(story.sender)
   byId('card-title').textContent = story.title
   byId('card-message').textContent = story.message

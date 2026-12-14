@@ -15,7 +15,11 @@ const title = byId<HTMLInputElement>('title')
 const message = byId<HTMLTextAreaElement>('message')
 const required = [sender, recipient, title, message]
 const photoInput = byId<HTMLInputElement>('photo-file')
-const photoButton = byId('photo-button')
+const photoButton = byId<HTMLButtonElement>('photo-button')
+const photoList = byId('photo-list')
+const photoStatus = byId('photo-status')
+const photoLimit = 10
+const photos: { file: File, url: string }[] = []
 const song = byId<HTMLInputElement>('song')
 const chooseSong = byId<HTMLButtonElement>('choose-song')
 const chooseVoice = byId('choose-voice')
@@ -30,8 +34,6 @@ const previewState = 'story-preview'
 let api: string
 let storage: ReturnType<typeof createDraft>
 let music = true
-let photo: { url: string, file: File } | undefined
-let selection = 0
 let decoding = false
 let request: AbortController | undefined
 let metadata: Promise<void> | undefined
@@ -41,7 +43,7 @@ let previous: Draft['previous']
 function saveDraft() {
   return storage.save({
     sender: sender.value, recipient: recipient.value, title: title.value, message: message.value,
-    song: song.value, music, photo: photo?.file, voice: voice.recording, previous,
+    song: song.value, music, photos: photos.map(photo => photo.file), voice: voice.recording, previous,
   })
 }
 
@@ -62,7 +64,9 @@ function update() {
   song.setAttribute('aria-invalid', String(invalidSong))
   byId('song-status').textContent = invalidSong ? 'Вставь ссылку, которая начинается с https:// или http://.' : ''
   chooseSong.disabled = voice.active
-  next.disabled = fields.inert || voice.busy || decoding || !photo || invalidSong || required.some(field => !field.value.trim())
+  photoInput.disabled = photoButton.disabled = decoding || photos.length >= photoLimit
+  photoButton.hidden = photos.length >= photoLimit
+  next.disabled = fields.inert || voice.busy || decoding || !photos.length || invalidSong || required.some(field => !field.value.trim())
 }
 
 for (const field of [...required, song]) {
@@ -88,48 +92,72 @@ chooseVoice.onclick = () => selectSong(false)
 
 photoButton.onclick = () => photoInput.click()
 photoInput.onchange = () => {
-  const file = photoInput.files?.[0]
+  const files = Array.from(photoInput.files ?? [])
   photoInput.value = ''
-  void selectPhoto(file)
+  void selectPhotos(files)
 }
-photoInput.addEventListener('cancel', () => void selectPhoto())
 
-async function selectPhoto(file?: File) {
-  const current = ++selection
-  const status = byId('photo-status')
-  status.textContent = ''
-  decoding = false
-  update()
-  if (!file) return
-  if (file.size > fileLimit) {
-    status.textContent = 'Выбери фото до 20 МБ.'
+function renderPhotos() {
+  photoButton.textContent = photos.length ? 'Добавить ещё' : 'Добавить фото'
+  photoList.replaceChildren(...photos.map(({ url }, index) => {
+    const item = document.createElement('li')
+    const image = new Image()
+    image.alt = 'Фото ' + (index + 1)
+    image.src = url
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.setAttribute('aria-label', 'Удалить фото ' + (index + 1))
+    remove.onclick = () => {
+      URL.revokeObjectURL(url)
+      photos.splice(index, 1)
+      photoStatus.textContent = ''
+      renderPhotos()
+      changed()
+      const buttons = photoList.querySelectorAll('button')
+      const target = buttons[index] ?? buttons[index - 1] ?? photoButton
+      target.focus()
+    }
+    item.append(image, remove)
+    return item
+  }))
+}
+
+async function selectPhotos(files: File[]) {
+  photoStatus.textContent = ''
+  if (!files.length || decoding) return
+  if (files.length + photos.length > photoLimit) {
+    photoStatus.textContent = `В одной истории может быть не больше ${photoLimit} фото.`
     return
   }
-  if (!photoInput.accept.split(',').includes(file.type)) {
-    status.textContent = 'Подойдёт фотография в формате JPEG, PNG, GIF или WebP.'
-    return
-  }
-  const image = new Image()
-  image.alt = 'Заменить фото'
-  const url = URL.createObjectURL(file)
-  image.src = url
   decoding = true
   update()
+  const accepted = photoInput.accept.split(',')
+  const selected = []
   try {
-    await image.decode()
-    if (selection !== current) return
-    if (photo) URL.revokeObjectURL(photo.url)
-    photo = { file, url }
-    photoButton.replaceChildren(image)
+    for (const file of files) {
+      if (file.size > fileLimit) {
+        photoStatus.textContent = 'Выбери фото до 20 МБ каждое.'
+        return
+      }
+      if (!accepted.includes(file.type)) {
+        photoStatus.textContent = 'Подойдут фотографии в формате JPEG, PNG, GIF или WebP.'
+        return
+      }
+      const url = URL.createObjectURL(file)
+      selected.push({ file, url })
+      const image = new Image()
+      image.src = url
+      await image.decode()
+    }
+    photos.push(...selected)
+    renderPhotos()
     if (!editor.hidden) await saveDraft()
   } catch {
-    if (selection === current) status.textContent = 'Не удалось прочитать фото. Выбери другое.'
+    photoStatus.textContent = 'Не удалось прочитать фото. Проверь выбранные файлы.'
   } finally {
-    if (photo?.url !== url) URL.revokeObjectURL(url)
-    if (selection === current) {
-      decoding = false
-      update()
-    }
+    for (const item of selected) if (!photos.includes(item)) URL.revokeObjectURL(item.url)
+    decoding = false
+    update()
   }
 }
 
@@ -168,15 +196,18 @@ async function digest(file: Blob) {
 
 async function fingerprint() {
   const audio = draft.audio
+  const images = []
+  for (const photo of photos) images.push(await digest(photo.file))
+  // Preserve the fingerprint of pending submissions from the single-photo form.
   return JSON.stringify([
-    draft.sender, draft.recipient, draft.title, draft.message, await digest(photo!.file),
+    draft.sender, draft.recipient, draft.title, draft.message, images.length === 1 ? images[0] : images,
     audio?.kind, audio?.kind === 'song' ? audio.url : null,
     audio?.kind === 'voice' ? [Math.round(audio.duration * 1000), await digest(voice.recording!.file)] : null,
   ])
 }
 
 async function openPreview() {
-  if (!photo || next.disabled || editor.hidden) return
+  if (!photos.length || next.disabled || editor.hidden) return
   voice.abandon()
   fields.inert = true
   next.disabled = true
@@ -199,7 +230,7 @@ async function openPreview() {
       palette: result.palette,
       sender: sender.value.trim(), recipient: recipient.value.trim(),
       title: title.value.trim(), message: message.value.trim(),
-      photo: { url: photo.url },
+      photo: photos[0], photos,
       audio: music ? (url ? { kind: 'song', url } : null) : voice.recording ?? null,
     }
     const audio = draft.audio
@@ -259,7 +290,7 @@ async function submission() {
   body.set('id', id)
   body.set('palette', String(draft.palette))
   for (const key of ['sender', 'recipient', 'title', 'message'] as const) body.set(key, draft[key])
-  body.set('photo', photo!.file)
+  for (const photo of photos) body.append('photo', photo.file)
   if (audio?.kind === 'song') {
     body.set('song_url', audio.url)
     if (audio.title) body.set('song_title', audio.title)
@@ -291,7 +322,7 @@ submit.onclick = async () => {
     // Persist the UUID and song metadata before the first byte can reach the server.
     await saveDraft()
     const response = await fetch(api + '/stories', {
-      method: 'POST', body: current.body, signal: AbortSignal.timeout(60000),
+      method: 'POST', body: current.body, signal: AbortSignal.timeout(10 * 60 * 1000),
     })
     if (response.status === 409) {
       const conflict = await response.json().catch(() => null)
@@ -315,6 +346,9 @@ submit.onclick = async () => {
     byId('confirmation-sender').hidden = false
     stopCard()
     show(confirmation)
+    // Only the first photo remains visible on the confirmation screen.
+    photoList.replaceChildren()
+    for (const photo of photos.splice(1)) URL.revokeObjectURL(photo.url)
     for (const field of [...required, song]) field.value = ''
     previous = undefined
   } catch {
@@ -348,9 +382,9 @@ loadPage('add', async base => {
       previous = saved.previous
       if (saved.voice) voice.restore(saved.voice)
       selectSong(saved.music)
-      if (saved.photo) await selectPhoto(saved.photo)
-      restored = saved.partial || (saved.photo && !photo)
-        ? 'Часть черновика восстановлена. Проверь фотографию и голосовое перед отправкой.'
+      await selectPhotos(saved.photos)
+      restored = saved.partial || saved.photos.length !== photos.length
+        ? 'Часть черновика восстановлена. Проверь фотографии и голосовое перед отправкой.'
         : 'Черновик восстановлен на этом устройстве.'
     }
   } catch {

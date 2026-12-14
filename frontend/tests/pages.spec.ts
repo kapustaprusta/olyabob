@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 
 const photo = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-photo.jpg', import.meta.url))
+const cake = fileURLToPath(new URL('../../interactive-mockups/album/assets/cake.jpg', import.meta.url))
 const voice = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-voice.m4a', import.meta.url))
 const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса', message: 'С днём рождения!' }
 
@@ -76,6 +77,7 @@ test('обязательные поля, возврат к форме, отпр�
   await page.locator('#message').fill(fields.message)
   await page.locator('#preview-button').click()
   await expect(page.locator('#caption')).toHaveText('Ольчику от Лизы')
+  await expect(page.locator('#photo-controls')).toBeHidden()
   await expect(page.locator('.cover-badge:visible')).toHaveCount(0)
   await page.getByText('К истории').click()
   await expect(page.locator('#message')).toHaveValue(fields.message)
@@ -100,7 +102,7 @@ test('назад и вперёд между формой и предпросмо
   await page.goBack()
   await expect(page.locator('#story')).toBeVisible()
   for (const [key, value] of Object.entries(fields)) await expect(page.locator('#' + key)).toHaveValue(value)
-  await expect(page.locator('#photo-button img')).toBeVisible()
+  await expect(page.locator('#photo-list img')).toBeVisible()
   await page.locator('#title').fill('Новая история')
   await page.goForward()
   await expect(page.locator('#card-title')).toHaveText('Новая история')
@@ -133,7 +135,7 @@ test('назад и вперёд между формой и предпросмо
   await expect(page.locator('#add-story')).toBeHidden()
 })
 
-test('при ошибке или отмене замены отправляется исходная фотография', async ({ page }) => {
+test('при ошибке или отмене добавления отправляется исходная фотография', async ({ page }) => {
   let uploaded: File | undefined
   await page.route('**/api/add/demo/stories', async route => {
     const body = await submitted(route)
@@ -142,7 +144,7 @@ test('при ошибке или отмене замены отправляет�
   })
   await fill(page)
   const input = page.locator('#photo-file')
-  const image = page.locator('#photo-button img')
+  const image = page.locator('#photo-list img')
   const src = await image.getAttribute('src')
   for (const file of [
     { name: 'unsupported.heic', mimeType: 'image/heic', buffer: Buffer.from('heic') },
@@ -160,6 +162,57 @@ test('при ошибке или отмене замены отправляет�
   await page.locator('#add-story').click()
   await expect(page.locator('#confirmation')).toBeVisible()
   expect(Buffer.from(await uploaded!.arrayBuffer()).equals(readFileSync(photo))).toBe(true)
+})
+
+test('можно выбрать несколько фото, удалить одно и отправить в порядке миниатюр', async ({ page }) => {
+  let uploaded: File[] = []
+  await page.route('**/api/add/demo/stories', async route => {
+    const body = await submitted(route)
+    uploaded = body.getAll('photo') as File[]
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.locator('#photo-file').setInputFiles([
+    { name: 'remove.jpg', mimeType: 'image/jpeg', buffer: readFileSync(photo) },
+    { name: 'cake.jpg', mimeType: 'image/jpeg', buffer: readFileSync(cake) },
+  ])
+  const images = page.locator('#photo-list img')
+  await expect(images).toHaveCount(3)
+  const first = await images.first().getAttribute('src')
+  const last = await images.last().getAttribute('src')
+  await page.getByRole('button', { name: 'Удалить фото 2' }).click()
+  await expect(images).toHaveCount(2)
+  await page.locator('#preview-button').click()
+  const cover = page.locator('#cover-photo')
+  await expect(cover).toHaveAttribute('src', first!)
+  await page.getByRole('button', { name: 'Следующее фото' }).click()
+  await expect(cover).toHaveAttribute('src', last!)
+  await expect(page.locator('#photo-position')).toHaveText('2 / 2')
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation-photo')).toHaveAttribute('src', first!)
+  await page.locator('#confirmation-photo').evaluate((img: HTMLImageElement) => img.decode())
+  await expect(page.locator('#photo-list img')).toHaveCount(0)
+  expect(await page.evaluate(url => fetch(url).then(() => true, () => false), last!)).toBe(false)
+  expect(uploaded.map(file => file.name)).toEqual(['photo.jpg', 'cake.jpg'])
+  expect(Buffer.from(await uploaded[1].arrayBuffer()).equals(readFileSync(cake))).toBe(true)
+})
+
+test('в истории от одной до десяти фотографий', async ({ page }) => {
+  await fill(page)
+  const input = page.locator('#photo-file')
+  const ten = Array.from({ length: 10 }, (_, i) => ({
+    name: i + '.jpg', mimeType: 'image/jpeg', buffer: readFileSync(photo),
+  }))
+  await input.setInputFiles(ten)
+  await expect(page.locator('#photo-status')).toContainText('не больше 10 фото')
+  await expect(page.locator('#photo-list img')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Удалить фото 1' }).click()
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  await input.setInputFiles(ten)
+  await expect(page.locator('#photo-list img')).toHaveCount(10)
+  await expect(page.locator('#photo-button')).toBeHidden()
+  await page.getByRole('button', { name: 'Удалить фото 10' }).click()
+  await expect(page.locator('#photo-button')).toBeVisible()
 })
 
 test('песня и смена палитры между предпросмотром и отправкой', async ({ page }) => {
@@ -251,6 +304,40 @@ test('пустой альбом не содержит демоисторий', a
   await page.getByText('Погнали!').click()
   await expect(page.locator('#empty')).toBeVisible()
   await expect(page.locator('#story-list li')).toHaveCount(0)
+})
+
+test('карусель листается с клавиатуры, свайпом и кнопками даже при недоступном снимке', async ({ page }) => {
+  const photos = [{ url: '/photo' }, { url: '/missing' }, { url: '/cake' }]
+  const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
+  const old = { ...fields, id: '2', palette: 2, photo: photos[0], audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story, old] }))
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.route('**/missing', route => route.fulfill({ status: 404 }))
+  await page.route('**/cake', route => route.fulfill({ path: cake }))
+  await page.goto('/album/olya#stories')
+  const rows = page.locator('#story-list a')
+  await expect(rows.first().locator('img')).toHaveAttribute('src', '/photo')
+  await rows.first().click()
+  const cover = page.locator('#cover-photo')
+  await expect(cover).toHaveAttribute('src', '/photo')
+  await page.keyboard.press('ArrowLeft')
+  await expect(cover).toHaveAttribute('src', '/cake')
+  await page.getByRole('button', { name: 'Предыдущее фото' }).click()
+  await expect(page.getByText('Фото недоступно')).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await expect(cover).toBeVisible()
+  await expect(page.getByText('Фото недоступно')).toBeHidden()
+  const box = (await cover.boundingBox())!
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width * .7, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * .3, y)
+  await page.mouse.up()
+  await expect(page.locator('#photo-position')).toHaveText('1 / 3')
+  await page.getByText('К поздравлениям').click()
+  await rows.last().click()
+  await expect(cover).toHaveAttribute('src', '/photo')
+  await expect(page.locator('#photo-controls')).toBeHidden()
 })
 
 test('«Погнали!» и возврат из карточки по ссылке или через браузер обновляют список', async ({ page }) => {

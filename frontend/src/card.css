@@ -49,6 +49,52 @@
 .star-left { left: 15.8974%; top: 61.1905%; width: 7.9487%; transform: rotate(12deg) }
 .star-small { left: 20.5128%; top: 70.2381%; width: 3.8462%; transform: rotate(-12deg) }
 .star-right { left: 85.3846%; top: 21.6667%; width: 4.1026%; transform: rotate(7deg) }
+.photo-unavailable {
+  position: absolute;
+  inset: 45% 20% 30% 26%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cover-media:has(#photo-controls:not([hidden])) { touch-action: pan-y pinch-zoom }
+#photo-controls button, #photo-position {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  translate: -50% -50%;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 2px 3px rgb(35 30 37 / 18%);
+}
+#photo-controls button {
+  top: 52%;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+}
+#photo-controls button::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+}
+#photo-prev { left: 20% }
+#photo-next { left: 86% }
+#photo-prev::before { transform: translateX(2px) rotate(135deg) }
+#photo-next::before { transform: translateX(-2px) rotate(-45deg) }
+#photo-position {
+  left: 53%;
+  top: 11%;
+  padding: 4px 11px;
+  border-radius: 20px;
+  font: 800 13px/18px "Manrope", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#photo-controls button:active { scale: .94 }
 #caption {
   position: absolute;
   top: 7.6923cqw;

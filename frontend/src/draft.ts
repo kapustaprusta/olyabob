@@ -6,12 +6,13 @@ export type Draft = {
   message: string
   song: string
   music: boolean
-  photo?: File
+  photos: File[]
   voice?: DraftVoice
   previous?: { id: string, content: string, title?: string, artist?: string }
 }
 
 type Media = { version: string, bytes: ArrayBuffer, type: string, name?: string }
+type StoredPhoto = { version: string, legacy?: boolean }
 type StoredVoice = Omit<DraftVoice, 'file'> & { version: string }
 const storeName = 'files'
 
@@ -45,12 +46,13 @@ async function bounded<T>(task: Promise<T>) {
 
 export function createDraft(key: string, onError: () => void) {
   const localKey = 'olyabob:' + key
-  const photoKey = [key, 'photo']
+  const photoKey = (photo: StoredPhoto) => photo.legacy ? [key, 'photo'] : [key, 'photo', photo.version]
+  const refs = new WeakMap<File, StoredPhoto>()
   const voiceKey = [key, 'voice']
   let db: IDBDatabase | undefined
   let disabled = false
   let snapshot: string | null
-  let photoID: string | undefined
+  let photos: StoredPhoto[] = []
   let audio: StoredVoice | undefined
   let last: Draft | undefined
   let pending = Promise.resolve()
@@ -60,37 +62,40 @@ export function createDraft(key: string, onError: () => void) {
     onError()
   }
 
-  async function readFiles(): Promise<{ image?: Media, sound?: Media }> {
+  async function readFiles(): Promise<{ images: Media[], sound?: Media }> {
     db = await open()
     if (disabled) {
       db.close()
-      return {}
+      return { images: [] }
     }
     db.onversionchange = () => {
       db?.close()
       unavailable()
     }
-    if (!photoID && !audio) return {}
+    if (!photos.length && !audio) return { images: [] }
     const tx = db.transaction(storeName)
     const files = tx.objectStore(storeName)
-    const image: IDBRequest<Media> = files.get(photoKey)
+    const images: IDBRequest<Media>[] = photos.map(photo => files.get(photoKey(photo)))
     const sound: IDBRequest<Media> = files.get(voiceKey)
     await finished(tx)
-    return { image: image.result, sound: sound.result }
+    return { images: images.map(request => request.result), sound: sound.result }
   }
 
   async function load(): Promise<(Draft & { partial: boolean }) | undefined> {
     try {
       snapshot = localStorage.getItem(localKey)
       if (snapshot) {
-        const { photo, voice, ...fields } = JSON.parse(snapshot)
-        photoID = photo
+        const { photo, photos: stored, voice, ...fields } = JSON.parse(snapshot)
+        photos = stored ?? (photo ? [{ version: photo, legacy: true }] : [])
         audio = voice
-        last = fields
+        last = { ...fields, photos: [] }
       }
-      const { image, sound } = await bounded(readFiles())
-      if (last && image && image.version === photoID) {
-        last.photo = new File([image.bytes], image.name!, { type: image.type })
+      const { images, sound } = await bounded(readFiles())
+      for (const [index, image] of images.entries()) {
+        if (!last || !image || image.version !== photos[index].version) continue
+        const file = new File([image.bytes], image.name!, { type: image.type })
+        refs.set(file, photos[index])
+        last.photos.push(file)
       }
       if (last && audio && sound?.version === audio.version) {
         last.voice = { ...audio, file: new Blob([sound.bytes], { type: sound.type }) }
@@ -101,15 +106,17 @@ export function createDraft(key: string, onError: () => void) {
       unavailable()
     }
     if (!last) return
-    const partial = !!((photoID && !last.photo) || (audio && !last.voice))
+    const partial = photos.length !== last.photos.length || !!(audio && !last.voice)
     return { ...last, partial }
   }
 
-  // Safari can reject File and Blob in IndexedDB. Convert only changed attachments.
+  // Safari can reject File and Blob in IndexedDB. Convert one attachment at a time.
   async function writeFile(id: string[], file?: Blob, version?: string) {
+    if (disabled) return
     const bytes = await file?.arrayBuffer()
     if (!db || disabled || localStorage.getItem(localKey) !== snapshot) return
-    if (version !== (id === photoKey ? photoID : audio?.version)) return
+    if (id === voiceKey && version !== audio?.version) return
+    if (id !== voiceKey && version && !photos.some(photo => photo.version === version)) return
     const tx = db.transaction(storeName, 'readwrite')
     const files = tx.objectStore(storeName)
     if (file) files.put({ version, bytes, type: file.type, name: file instanceof File ? file.name : undefined }, id)
@@ -117,28 +124,38 @@ export function createDraft(key: string, onError: () => void) {
     await finished(tx)
   }
 
+  function enqueue(id: string[], file?: Blob, version?: string) {
+    pending = pending.then(() => bounded(writeFile(id, file, version))).catch(unavailable)
+  }
+
   // Write small fields synchronously so even an immediate reload keeps the last keystroke.
   function save(draft: Draft) {
     if (disabled) return pending
     try {
       if (localStorage.getItem(localKey) !== snapshot) throw new Error('Draft changed in another tab')
-      const { photo, voice, ...fields } = draft
-      const newPhoto = photo !== last?.photo
+      const { photos: images, voice, ...fields } = draft
+      // Stable file keys let us remove a photo without rewriting all subsequent ones.
+      const before = photos
+      photos = images.map(file => {
+        const ref = refs.get(file) ?? { version: crypto.randomUUID() }
+        refs.set(file, ref)
+        return ref
+      })
       const newVoice = voice?.file !== last?.voice?.file
-      if (newPhoto) photoID = photo && crypto.randomUUID()
       if (newVoice) {
         audio = voice && { version: crypto.randomUUID(), duration: voice.duration, wave: voice.wave, editorWave: voice.editorWave }
       }
-      const next = JSON.stringify({ ...fields, photo: photoID, voice: audio })
+      const next = JSON.stringify({ ...fields, photos, voice: audio })
       localStorage.setItem(localKey, next)
       snapshot = next
       last = draft
-      if (newPhoto || newVoice) {
-        const writes = [pending]
-        if (newPhoto) writes.push(writeFile(photoKey, photo, photoID))
-        if (newVoice) writes.push(writeFile(voiceKey, voice?.file, audio?.version))
-        pending = bounded(Promise.all(writes)).then(() => {}, unavailable)
+      for (const photo of before) {
+        if (!photos.includes(photo)) enqueue(photoKey(photo))
       }
+      for (const [i, photo] of photos.entries()) {
+        if (!before.includes(photo)) enqueue(photoKey(photo), images[i], photo.version)
+      }
+      if (newVoice) enqueue(voiceKey, voice?.file, audio?.version)
     } catch {
       unavailable()
     }
@@ -146,6 +163,7 @@ export function createDraft(key: string, onError: () => void) {
   }
 
   async function clear() {
+    last = undefined
     try {
       await pending
       // An older request may have finished while another tab edited its own copy.
@@ -154,7 +172,7 @@ export function createDraft(key: string, onError: () => void) {
       if (!db) return
       const tx = db.transaction(storeName, 'readwrite')
       const files = tx.objectStore(storeName)
-      files.delete(photoKey)
+      for (const photo of photos) files.delete(photoKey(photo))
       files.delete(voiceKey)
       await bounded(finished(tx))
     } catch {

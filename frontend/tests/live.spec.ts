@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 // This test writes two stories. Run only on a disposable stack with the default demo keys.
@@ -7,35 +8,37 @@ test.skip(process.env.WRITE_TEST_STORIES !== '1', 'Requires an isolated album')
 test.use({ launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } })
 
 const photo = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-photo.jpg', import.meta.url))
+const cake = fileURLToPath(new URL('../../interactive-mockups/album/assets/cake.jpg', import.meta.url))
 
-async function fill(page: Page, title: string) {
+async function fill(page: Page, title: string, photos = [photo]) {
   await page.goto('/add/demo')
   await page.getByLabel('От кого').fill('Лизы')
   await page.getByLabel('Кому').fill('Ольчику')
   await page.getByLabel('Название истории').fill(title)
   await page.getByLabel('Текст поздравления').fill('С днём рождения!\nОбнимаю.')
-  await page.locator('#photo-file').setInputFiles(photo)
+  await page.locator('#photo-file').setInputFiles(photos)
 }
 
 async function frameColor(page: Page) {
   return page.locator('.cover-media').evaluate(el => getComputedStyle(el, '::before').backgroundColor)
 }
 
-test('две формы открыты вместе, в альбоме остаются подтверждённые цвета, фото и голос', async ({ context, page, baseURL }) => {
+test('две формы открыты вместе, в альбоме остаются подтверждённые цвета, карусель и голос', async ({ browser, context, page, baseURL }) => {
   expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/)
   const album = await context.newPage()
   await album.goto('/album/olya')
   const open = album.getByText('Погнали!')
   await expect(open).toBeVisible()
-  const other = await context.newPage()
+  const other = await browser.newPage({ baseURL })
   const name = 'Голос ' + randomUUID()
-  await fill(page, name)
+  await fill(page, name, [photo, cake])
   await page.getByRole('button', { name: 'Голосовое' }).click()
   await page.getByRole('button', { name: 'Начать запись' }).click()
   await expect(page.locator('#voice-time')).toHaveText('0:01')
   await page.getByRole('button', { name: 'Остановить и сохранить запись' }).click()
   await page.getByRole('button', { name: 'Предпросмотр' }).click()
   await expect(page.locator('#audio-badge')).toBeVisible()
+  await expect(page.locator('#photo-position')).toHaveText('1 / 2')
   const before = await frameColor(page)
 
   await fill(other, 'Фото ' + randomUUID())
@@ -44,6 +47,7 @@ test('две формы открыты вместе, в альбоме оста�
   expect(await frameColor(other)).toBe(before)
   await other.getByRole('button', { name: 'Добавить историю' }).click()
   await expect(other.locator('#confirmation')).toBeVisible()
+  await other.close()
 
   await page.locator('#add-story').click()
   await expect(page.locator('#submit-status')).toContainText('Проверь обновлённый цвет')
@@ -58,7 +62,16 @@ test('две формы открыты вместе, в альбоме оста�
   await row.click()
   await expect(album.locator('#card-title')).toHaveText(name)
   expect(await frameColor(album)).toBe(after)
-  await expect.poll(() => album.locator('#cover-photo').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  const image = album.locator('#cover-photo')
+  async function checkPhoto(path: string) {
+    await image.evaluate((img: HTMLImageElement) => img.decode())
+    const response = await album.request.get((await image.getAttribute('src'))!)
+    expect((await response.body()).equals(readFileSync(path))).toBe(true)
+  }
+  await checkPhoto(photo)
   await album.getByRole('button', { name: 'Воспроизвести голосовушку' }).click()
+  await album.getByRole('button', { name: 'Следующее фото' }).click()
+  await expect(album.locator('#photo-position')).toHaveText('2 / 2')
+  await checkPhoto(cake)
   await expect.poll(() => album.locator('#cover-voice').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
 })

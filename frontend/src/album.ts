@@ -22,7 +22,7 @@ function storyRow(story: AlbumStory) {
   const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement
   applyPalette(row, story.palette)
   row.querySelector('a')!.href = '#story/' + story.id
-  loadPhoto(row.querySelector('img')!, story.photo.url)
+  loadPhoto(row.querySelector('img')!, (story.photos?.[0] ?? story.photo).url)
   row.querySelector('.sender')!.textContent = signature(story.sender)
   row.querySelector('.title')!.textContent = story.title
   const label = row.querySelector('.audio-label')!
@@ -39,15 +39,6 @@ function storyRow(story: AlbumStory) {
 
 function openAlbum() {
   loadPhoto(byId<HTMLImageElement>('album-portrait'), portrait)
-  const photo = byId<HTMLImageElement>('cover-photo')
-  const missing = document.createElement('span')
-  missing.className = 'photo-unavailable'
-  missing.textContent = 'Фото недоступно'
-  photo.after(missing)
-  photo.onerror = () => {
-    photo.hidden = true
-    missing.hidden = false
-  }
   let stories: AlbumStory[] = []
   let currentPage: HTMLElement | undefined
   let cancelLoad: (() => void) | undefined
@@ -103,8 +94,6 @@ function openAlbum() {
     currentPage = page
     for (const section of [cover, contents, detail]) section.hidden = section !== page
     if (page === detail) {
-      photo.hidden = false
-      missing.hidden = true
       renderCard(stories[index])
     } else {
       stopCard()

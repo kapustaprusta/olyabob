@@ -21,9 +21,11 @@
         <label>Кому <span class="required" aria-hidden="true">*</span><input id="recipient" maxlength="100" type="text" placeholder="Ольчику" autocomplete="off" required></label>
         <label>Название истории <span class="required" aria-hidden="true">*</span><input id="title" maxlength="200" type="text" placeholder="До первого автобуса" autocomplete="off" required></label>
         <div>
-          <label for="photo-file">Фотография <span class="required" aria-hidden="true">*</span></label>
-          <button type="button" class="upload" id="photo-button" aria-describedby="photo-status" aria-description="Фотография обязательна">Добавить фото</button>
-          <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" required hidden>
+          <label for="photo-file">Фотографии <span class="required" aria-hidden="true">*</span></label>
+          <p id="photo-hint">До 10 фото по 20 МБ. Первое появится в списке историй.</p>
+          <ul id="photo-list" aria-label="Выбранные фотографии"></ul>
+          <button type="button" class="upload" id="photo-button" aria-describedby="photo-hint photo-status" aria-description="Нужна хотя бы одна фотография">Добавить фото</button>
+          <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" required multiple hidden>
           <p class="field-error" id="photo-status" role="alert"></p>
         </div>
         <div role="group" aria-labelledby="audio-heading">

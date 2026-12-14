@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 
 const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'На остановке', message: 'Обнимаю!\nС днём рождения!' }
 const photo = readFileSync(new URL('../../interactive-mockups/friends-form/example-photo.jpg', import.meta.url))
+const cake = readFileSync(new URL('../../interactive-mockups/album/assets/cake.jpg', import.meta.url))
 const posts = '**/api/add/demo/stories'
 
 test.beforeEach(async ({ context }) => {
@@ -25,7 +26,7 @@ async function submission(route: Route) {
   }).formData()
 }
 
-test('после потери ответа черновик сохраняет фото, поля, песню и UUID до успешной отправки', async ({ page }) => {
+test('после потери ответа черновик сохраняет все фото, поля, песню и UUID до успешной отправки', async ({ page }) => {
   const attempts: FormData[] = []
   await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Alps' } }), { times: 1 })
   await page.route(posts, async route => {
@@ -35,6 +36,8 @@ test('после потери ответа черновик сохраняет �
     await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
   })
   await fill(page)
+  await page.locator('#photo-file').setInputFiles({ name: 'cake.jpg', mimeType: 'image/jpeg', buffer: cake })
+  await expect(page.locator('#preview-button')).toBeEnabled()
   const url = 'https://music.yandex.ru/track/1'
   await page.locator('#song').fill(url)
   await page.reload()
@@ -51,17 +54,57 @@ test('после потери ответа черновик сохраняет �
   await page.goto('/add/demo')
   await expect(page.locator('#draft-status')).toContainText('Черновик восстановлен')
   for (const [id, value] of Object.entries(fields)) await expect(page.locator('#' + id)).toHaveValue(value)
-  await expect(page.locator('#photo-button img')).toBeVisible()
+  await expect(page.locator('#photo-list img')).toHaveCount(2)
   await expect(page.locator('#song')).toHaveValue(url)
   await page.locator('#preview-button').click()
   await page.locator('#add-story').click()
   await expect(page.locator('#confirmation')).toBeVisible()
   expect(attempts[1].get('id')).toEqual(attempts[0].get('id'))
+  expect(attempts[1].getAll('photo').map(file => (file as File).name)).toEqual(['photo.jpg', 'cake.jpg'])
   expect(attempts[1].get('song_title')).toBe('Alps')
   await page.reload()
   await expect(page.locator('#story')).toBeVisible()
   await expect(page.locator('#message')).toHaveValue('')
-  await expect(page.locator('#photo-button img')).toHaveCount(0)
+  await expect(page.locator('#photo-list img')).toHaveCount(0)
+})
+
+test('черновик со старым одиночным фото можно дополнить и удалить первое фото', async ({ page }) => {
+  await page.goto('/add/demo')
+  await expect(page.locator('#story')).toBeVisible()
+  await page.evaluate(async ({ fields, encoded }) => {
+    const key = '/api/add/demo'
+    const version = crypto.randomUUID()
+    localStorage.setItem('olyabob:' + key, JSON.stringify({ ...fields, music: true, song: '', photo: version }))
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('olyabob-media', 1)
+      request.onsuccess = () => {
+        const tx = request.result.transaction('files', 'readwrite')
+        tx.objectStore('files').put({ version, bytes, type: 'image/jpeg', name: 'old.jpg' }, [key, 'photo'])
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject()
+      }
+      request.onerror = () => reject()
+    })
+  }, { fields, encoded: photo.toString('base64') })
+  await page.reload()
+  await expect(page.locator('#photo-list img')).toBeVisible()
+  await page.locator('#photo-file').setInputFiles({ name: 'cake.jpg', mimeType: 'image/jpeg', buffer: cake })
+  await expect(page.locator('#preview-button')).toBeEnabled()
+  await page.reload()
+  await expect(page.locator('#photo-list img')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Удалить фото 1' }).click()
+  await page.reload()
+  await expect(page.locator('#photo-list img')).toHaveCount(1)
+  let uploaded: FormData | undefined
+  await page.route(posts, async route => {
+    uploaded = await submission(route)
+    await route.fulfill({ json: { id: uploaded.get('id'), palette: 0 } })
+  })
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect((uploaded!.get('photo') as File).name).toBe('cake.jpg')
 })
 
 test('после перезагрузки и прерывания перезаписи остаётся готовое голосовое', async ({ page }) => {
@@ -110,7 +153,7 @@ test('если хранилище файлов стало недоступно, 
   await expect(page.locator('#message')).toHaveValue(fields.message)
   await expect(page.locator('#draft-status')).toContainText('Часть черновика восстановлена')
   await expect(page.locator('#draft-status')).toContainText('Не удалось сохранить')
-  await expect(page.locator('#photo-button img')).toHaveCount(0)
+  await expect(page.locator('#photo-list img')).toHaveCount(0)
   await expect(page.locator('#preview-button')).toBeDisabled()
 })
 
@@ -156,5 +199,5 @@ test('поздний успех отправки не стирает измен�
   await expect(page.locator('#confirmation')).toBeVisible()
   await other.reload()
   await expect(other.locator('#title')).toHaveValue('Новая история')
-  await expect(other.locator('#photo-button img')).toBeVisible()
+  await expect(other.locator('#photo-list img')).toBeVisible()
 })
