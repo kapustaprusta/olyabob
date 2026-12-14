@@ -2,8 +2,11 @@ import { byId, closed, fileLimit, invalidLink, loadPage } from './main'
 import { musicService, renderCard, showSong, signature, songLink, stopCard, type Song, type Story } from './card'
 import { recorder } from './recorder'
 import { createDraft, type Draft } from './draft'
+import PhotoWorker from './photo.worker?worker&inline'
 import { applyPalette, isPalette } from './palettes'
 import './add.css'
+
+type Photo = { file: File, url: string, cancel?: () => void }
 
 const editor = byId('story')
 const fields = editor.querySelector<HTMLElement>('.fields')!
@@ -19,14 +22,17 @@ const photoInput = byId<HTMLInputElement>('photo-file')
 const photoButton = byId<HTMLButtonElement>('photo-button')
 const photoList = byId('photo-list')
 const photoStatus = byId('photo-status')
+const photoProgress = byId('photo-progress')
 const photoLimit = 10
-const photos: { file: File, url: string }[] = []
+const photos: Photo[] = []
 const song = byId<HTMLInputElement>('song')
 const chooseSong = byId<HTMLButtonElement>('choose-song')
 const chooseVoice = byId('choose-voice')
 const next = byId<HTMLButtonElement>('preview-button')
 const back = byId<HTMLButtonElement>('back-story')
 const submit = byId<HTMLButtonElement>('add-story')
+const submitLabel = byId('add-story-label')
+const uploadProgress = byId<HTMLProgressElement>('upload-progress')
 const submitStatus = byId('submit-status')
 const draftStatus = byId('draft-status')
 const voice = recorder(changed)
@@ -44,7 +50,8 @@ let previous: Draft['previous']
 function saveDraft() {
   return storage.save({
     sender: sender.value, recipient: recipient.value, title: title.value, message: message.value,
-    song: song.value, music, photos: photos.map(photo => photo.file), voice: voice.recording, previous,
+    song: song.value, music, voice: voice.recording, previous,
+    photos: photos.filter(photo => photo.url).map(photo => photo.file),
   })
 }
 
@@ -65,7 +72,7 @@ function update() {
   song.setAttribute('aria-invalid', String(invalidSong))
   byId('song-status').textContent = invalidSong ? 'Вставь ссылку, которая начинается с https:// или http://.' : ''
   chooseSong.disabled = voice.active
-  photoInput.disabled = photoButton.disabled = decoding || photos.length >= photoLimit
+  photoInput.disabled = photoButton.disabled = photos.length >= photoLimit
   photoButton.hidden = photos.length >= photoLimit
   next.disabled = fields.inert || voice.busy || decoding || !photos.length || invalidSong || required.some(field => !field.value.trim())
 }
@@ -159,19 +166,36 @@ function enablePhotoOrder(image: HTMLImageElement, index: number) {
   }
 }
 
+function updatePhotoProgress() {
+  const ready = photos.filter(photo => photo.url).length
+  photoProgress.textContent = ready < photos.length ? `Готовим фото ${ready + 1} из ${photos.length}…` : ''
+}
+
+function showThumbnail(item: Element, image: HTMLImageElement, index: number) {
+  image.alt = 'Фото ' + (index + 1)
+  if (photos.length > 1) enablePhotoOrder(image, index)
+  item.removeAttribute('aria-busy')
+  item.prepend(image)
+}
+
 function renderPhotos() {
+  updatePhotoProgress()
   photoButton.textContent = photos.length ? 'Добавить ещё' : 'Добавить фото'
-  photoList.replaceChildren(...photos.map(({ url }, index) => {
+  photoList.replaceChildren(...photos.map((photo, index) => {
     const item = document.createElement('li')
-    const image = new Image()
-    image.alt = 'Фото ' + (index + 1)
-    image.src = url
-    if (photos.length > 1) enablePhotoOrder(image, index)
+    if (photo.url) {
+      const image = new Image()
+      image.src = photo.url
+      showThumbnail(item, image, index)
+    } else {
+      item.setAttribute('aria-busy', 'true')
+    }
     const remove = document.createElement('button')
     remove.type = 'button'
     remove.setAttribute('aria-label', 'Удалить фото ' + (index + 1))
     remove.onclick = () => {
-      URL.revokeObjectURL(url)
+      photo.cancel?.()
+      if (photo.url) URL.revokeObjectURL(photo.url)
       photos.splice(index, 1)
       photoStatus.textContent = ''
       renderPhotos()
@@ -180,45 +204,95 @@ function renderPhotos() {
       const target = buttons[index] ?? buttons[index - 1] ?? photoButton
       target.focus()
     }
-    item.append(image, remove)
+    item.append(remove)
     return item
   }))
 }
 
-async function selectPhotos(files: File[]) {
+function compressPhoto(photo: Photo) {
+  const { file } = photo
+  if (file.size <= 1024 * 1024 || file.type === 'image/gif' || !window.OffscreenCanvas) return file
+  // A failed or stalled encoder must not prevent submitting the original.
+  return new Promise<File>(resolve => {
+    const worker = new PhotoWorker()
+    const cancel = () => finish()
+    const timeout = window.setTimeout(cancel, 30000)
+    function finish(blob?: Blob) {
+      clearTimeout(timeout)
+      photo.cancel = undefined
+      worker.terminate()
+      resolve(blob ? new File([blob], file.name, { type: blob.type, lastModified: file.lastModified }) : file)
+    }
+    photo.cancel = cancel
+    worker.onmessage = event => finish(event.data)
+    worker.onerror = worker.onmessageerror = cancel
+    worker.postMessage(file)
+  }).catch(() => {
+    photo.cancel?.()
+    return file
+  })
+}
+
+async function selectPhotos(files: File[], restoring = false) {
   photoStatus.textContent = ''
-  if (!files.length || decoding) return
+  if (!files.length) return
   if (files.length + photos.length > photoLimit) {
     photoStatus.textContent = `В одной истории может быть не больше ${photoLimit} фото.`
     return
   }
+  const accepted = photoInput.accept.split(',')
+  if (files.some(file => file.size > fileLimit)) {
+    photoStatus.textContent = 'Выбери фото до 20 МБ каждое.'
+    return
+  }
+  if (files.some(file => !accepted.includes(file.type))) {
+    photoStatus.textContent = 'Подойдут фотографии в формате JPEG, PNG, GIF или WebP.'
+    return
+  }
+  photos.push(...files.map(file => ({ file, url: '' })))
+  renderPhotos()
+  const running = decoding
   decoding = true
   update()
-  const accepted = photoInput.accept.split(',')
-  const selected = []
+  if (running) return
+  // Process one full-size photo at a time, including any added while this loop is running.
   try {
-    for (const file of files) {
-      if (file.size > fileLimit) {
-        photoStatus.textContent = 'Выбери фото до 20 МБ каждое.'
-        return
-      }
-      if (!accepted.includes(file.type)) {
-        photoStatus.textContent = 'Подойдут фотографии в формате JPEG, PNG, GIF или WebP.'
-        return
-      }
+    while (true) {
+      const photo = photos.find(item => !item.url)
+      if (!photo) break
+      // Restored files must retain the exact bytes used for a previous submission.
+      const file = restoring ? photo.file : await compressPhoto(photo)
+      if (!photos.includes(photo)) continue
       const url = URL.createObjectURL(file)
-      selected.push({ file, url })
-      const image = new Image()
-      image.src = url
-      await image.decode()
+      try {
+        const image = new Image()
+        image.src = url
+        photo.cancel = () => image.removeAttribute('src')
+        await image.decode()
+        const index = photos.indexOf(photo)
+        if (index < 0) continue
+        photo.file = file
+        photo.url = url
+        // Keep focus and any drag in progress on the other thumbnails.
+        showThumbnail(photoList.children[index], image, index)
+        updatePhotoProgress()
+      } catch {
+        const index = photos.indexOf(photo)
+        if (index < 0) continue
+        photos.splice(index, 1)
+        photoStatus.textContent = 'Не удалось прочитать фото. Проверь выбранные файлы.'
+        renderPhotos()
+        update()
+      } finally {
+        photo.cancel = undefined
+        if (!photo.url) URL.revokeObjectURL(url)
+      }
+      if (!restoring) {
+        const saving = saveDraft()
+        if (photos.every(item => item.url)) await saving
+      }
     }
-    photos.push(...selected)
-    renderPhotos()
-    if (!editor.hidden) await saveDraft()
-  } catch {
-    photoStatus.textContent = 'Не удалось прочитать фото. Проверь выбранные файлы.'
   } finally {
-    for (const item of selected) if (!photos.includes(item)) URL.revokeObjectURL(item.url)
     decoding = false
     update()
   }
@@ -374,33 +448,53 @@ const submissionErrors: Record<number, string> = {
   415: 'Не удалось прочитать файл. Попробуй другое фото или перезапиши голосовое.',
 }
 
+function uploadStory(body: FormData) {
+  return new Promise<XMLHttpRequest>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', api + '/stories')
+    xhr.timeout = 10 * 60 * 1000
+    xhr.responseType = 'json'
+    xhr.upload.onprogress = event => {
+      if (!event.lengthComputable || !event.total) return
+      const percent = Math.floor(event.loaded * 100 / event.total)
+      uploadProgress.value = percent
+      submitLabel.textContent = `Отправляем… ${percent}%`
+    }
+    xhr.upload.onload = () => {
+      uploadProgress.value = 100
+      submitLabel.textContent = 'Сохраняем историю…'
+    }
+    xhr.onload = () => resolve(xhr)
+    xhr.onerror = xhr.onabort = xhr.ontimeout = reject
+    uploadProgress.removeAttribute('value')
+    uploadProgress.hidden = false
+    submitLabel.textContent = 'Отправляем…'
+    xhr.send(body)
+  })
+}
+
 submit.onclick = async () => {
   if (submit.disabled || preview.hidden || !draft) return
   submit.disabled = back.disabled = true
   submitStatus.textContent = ''
-  byId('add-story-label').textContent = 'Добавляем…'
+  submitLabel.textContent = 'Готовим историю…'
   try {
     await metadata
     const current = await submission(draft)
     // Persist the UUID and song metadata before the first byte can reach the server.
     await saveDraft()
-    const response = await fetch(api + '/stories', {
-      method: 'POST', body: current.body, signal: AbortSignal.timeout(10 * 60 * 1000),
-    })
-    if (response.status === 409) {
-      const conflict = await response.json().catch(() => null)
-      if (conflict?.error === 'palette_changed' && isPalette(conflict.palette)) {
-        draft.palette = conflict.palette
-        applyPalette(preview, draft.palette)
-        submitStatus.textContent = 'В альбоме появилась новая история. Проверь обновлённый цвет и нажми «Добавить историю» ещё раз.'
-        return
-      }
-    }
-    if (submissionErrors[response.status]) {
-      submitStatus.textContent = submissionErrors[response.status]
+    const { status, response } = await uploadStory(current.body)
+    if (status === 409 && response?.error === 'palette_changed' && isPalette(response.palette)) {
+      draft.palette = response.palette
+      applyPalette(preview, draft.palette)
+      submitStatus.textContent = 'В альбоме появилась новая история. Проверь обновлённый цвет и нажми «Добавить историю» ещё раз.'
       return
     }
-    if (!response.ok || (await response.json()).id !== current.id) throw new Error('Story not confirmed')
+    if (submissionErrors[status]) {
+      submitStatus.textContent = submissionErrors[status]
+      return
+    }
+    if (status < 200 || status >= 300 || response?.id !== current.id) throw new Error('Story not confirmed')
     await storage.clear()
     history.replaceState(null, '')
     confirmationPhoto.src = draft.photo.url
@@ -423,7 +517,8 @@ submit.onclick = async () => {
   } catch {
     submitStatus.textContent = 'Не удалось добавить историю. Попробуй ещё раз.'
   } finally {
-    byId('add-story-label').textContent = 'Добавить историю'
+    uploadProgress.hidden = true
+    submitLabel.textContent = 'Добавить историю'
     submit.disabled = back.disabled = false
   }
 }
@@ -458,7 +553,7 @@ loadPage('add', async base => {
       previous = saved.previous
       if (saved.voice) voice.restore(saved.voice)
       selectSong(saved.music)
-      await selectPhotos(saved.photos)
+      await selectPhotos(saved.photos, true)
       restored = saved.partial || saved.photos.length !== photos.length
         ? 'Часть черновика восстановлена. Проверь фотографии и голосовое перед отправкой.'
         : 'Черновик восстановлен на этом устройстве.'

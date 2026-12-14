@@ -13,11 +13,12 @@ test.beforeEach(async ({ page, browserName }) => {
     // WebKit omits multipart file bytes in intercepted requests. Let the browser encode
     // the same FormData before Playwright reads it with postDataBuffer().
     await page.addInitScript(() => {
-      const native = window.fetch
-      window.fetch = async (input, init) => {
-        if (!(init?.body instanceof FormData)) return native(input, init)
-        const request = new Request(input, init)
-        return native(input, { ...init, headers: request.headers, body: await request.arrayBuffer() })
+      const send = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function (body) {
+        if (!(body instanceof FormData)) return send.call(this, body)
+        const encoded = new Response(body)
+        this.setRequestHeader('Content-Type', encoded.headers.get('Content-Type')!)
+        void encoded.arrayBuffer().then(bytes => send.call(this, bytes))
       }
     })
   }
@@ -183,6 +184,102 @@ test('при ошибке или отмене добавления отправ�
   await page.locator('#add-story').click()
   await expect(page.locator('#confirmation')).toBeVisible()
   expect(Buffer.from(await uploaded!.arrayBuffer()).equals(readFileSync(photo))).toBe(true)
+})
+
+test('крупный JPEG уменьшается до сохранения черновика и отправляется без повторного сжатия', async ({ page }) => {
+  await fill(page)
+  const originalSize = await page.locator('#photo-list img').evaluate(async (img: HTMLImageElement) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 3200
+    canvas.height = 2400
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = ctx.createPattern(img, 'repeat')!
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(b => resolve(b!), 'image/jpeg', 0.99))
+    const files = new DataTransfer()
+    files.items.add(new File([blob], 'large.jpg', { type: blob.type }))
+    const input = document.querySelector<HTMLInputElement>('#photo-file')!
+    input.files = files.files
+    input.dispatchEvent(new Event('change'))
+    return blob.size
+  })
+  expect(originalSize).toBeGreaterThan(1024 * 1024)
+  await expect(page.locator('#preview-button')).toBeEnabled()
+  const image = page.locator('#photo-list img').nth(1)
+  await expect(image).toHaveJSProperty('naturalWidth', 2048)
+  await expect(image).toHaveJSProperty('naturalHeight', 1536)
+  const fileSize = () => image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).size)
+  const preparedSize = await fileSize()
+  expect(preparedSize).toBeLessThan(originalSize * 0.9)
+  await page.reload()
+  await expect(page.locator('#preview-button')).toBeEnabled()
+  expect(await fileSize()).toBe(preparedSize)
+
+  let uploaded: File | undefined
+  await page.route('**/api/add/demo/stories', async route => {
+    const body = await submitted(route)
+    uploaded = body.getAll('photo')[1] as File
+    await route.fulfill({ json: { id: body.get('id') } })
+  })
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(uploaded?.name).toBe('large.jpg')
+  expect(uploaded?.type).toBe('image/jpeg')
+  expect(uploaded?.size).toBe(preparedSize)
+})
+
+test('пока фото готовится, можно писать, добавлять ещё и удалять снимки из очереди', async ({ page }) => {
+  await fill(page)
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode
+    HTMLImageElement.prototype.decode = async function () {
+      HTMLImageElement.prototype.decode = decode
+      await new Promise(resolve => window.addEventListener('resume-photo', resolve, { once: true }))
+      return decode.call(this)
+    }
+  })
+  const input = page.locator('#photo-file')
+  await input.setInputFiles(cake)
+  await expect(page.locator('#photo-list [aria-busy]')).toHaveCount(1)
+  await expect(page.locator('#photo-progress')).toContainText('2 из 2')
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  await page.locator('#message').fill('Дописываю поздравление')
+  await input.setInputFiles(train)
+  await expect(page.locator('#photo-progress')).toContainText('2 из 3')
+  await page.getByRole('button', { name: 'Удалить фото 2' }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-photo')))
+  await expect(page.locator('#preview-button')).toBeEnabled()
+  await expect(page.locator('#photo-progress')).toBeHidden()
+  await page.reload()
+  await expect(page.locator('#message')).toHaveValue('Дописываю поздравление')
+  await expect(page.locator('#photo-list img')).toHaveCount(2)
+  const last = page.locator('#photo-list img').last()
+  expect(await last.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).size))
+    .toBe(readFileSync(train).length)
+})
+
+test('карточка показывает долю отправленных байтов и убирает прогресс при ошибке', async ({ page }) => {
+  await fill(page)
+  await page.route('**/api/add/demo/stories', route => route.abort())
+  await page.evaluate(() => {
+    const send = XMLHttpRequest.prototype.send
+    XMLHttpRequest.prototype.send = function (body) {
+      this.upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded: 3, total: 8 }))
+      window.addEventListener('resume-upload', () => send.call(this, body), { once: true })
+    }
+  })
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  const progress = page.getByRole('progressbar', { name: 'Отправка истории' })
+  await expect(progress).toBeVisible()
+  await expect(progress).toHaveJSProperty('value', 37)
+  await expect(page.locator('#add-story')).toContainText('37%')
+  await expect(page.locator('#add-story')).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-upload')))
+  await expect(page.locator('#submit-status')).toContainText('Попробуй ещё раз')
+  await expect(progress).toBeHidden()
+  await expect(page.locator('#add-story')).toBeEnabled()
 })
 
 test('можно выбрать несколько фото, удалить одно и отправить в порядке миниатюр', async ({ page }) => {
