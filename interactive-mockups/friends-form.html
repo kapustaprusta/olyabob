@@ -599,6 +599,7 @@ function photoCarousel() {
   const position = document.getElementById('photo-position');
   const opener = document.getElementById('photo-open');
   const viewer = document.getElementById('photo-viewer');
+  const frame = document.getElementById('viewer-frame');
   let pendingPhoto;
   let photos = [];
   let index = 0;
@@ -606,27 +607,72 @@ function photoCarousel() {
   let swipe;
   let swiped = false;
 
-  async function showPhoto(target) {
-    index = (target + photos.length) % photos.length;
-    // Keep the displayed frame intact until the latest selection is ready to paint.
-    pendingPhoto?.removeAttribute('src');
-    const next = photoTemplate.cloneNode();
-    pendingPhoto = next;
-    next.src = photos[index];
-    try {
-      await next.decode();
-      next.hidden = false;
-    } catch {
-      next.hidden = true;
-    }
-    if (pendingPhoto !== next) return;
+  function cancelPhoto() {
+    // The form owns its temporary image. Album requests are shared with the list.
+    if (!viewer) pendingPhoto?.removeAttribute('src');
     pendingPhoto = undefined;
+    position.removeAttribute('aria-busy');
+    frame?.removeAttribute('aria-busy');
+  }
+
+  function displayPhoto(image) {
+    const current = document.getElementById('cover-photo');
+    if (viewer?.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
     visibleIndex = index;
+    const next = image || photoTemplate;
+    next.id = 'cover-photo';
+    next.hidden = !image;
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
-    document.getElementById('cover-photo').replaceWith(next);
+    if (current !== next) current.replaceWith(next);
+    if (opener) opener.disabled = false;
     unavailable.hidden = !next.hidden;
     position.textContent = (index + 1) + '/' + photos.length;
+  }
+
+  async function showPhoto(target) {
+    cancelPhoto();
+    index = (target + photos.length) % photos.length;
+    const photo = photos[index];
+    if (!viewer) {
+      const next = photoTemplate.cloneNode();
+      pendingPhoto = next;
+      next.src = photo;
+      const image = await next.decode().then(() => next, () => null);
+      if (pendingPhoto !== next) return;
+      pendingPhoto = undefined;
+      displayPhoto(image);
+      return;
+    }
+
+    const task = viewer.open ? albumPhotos.original(photo) : albumPhotos.thumbnail(photo);
+    if (task.image) return displayPhoto(task.image);
+    const busy = viewer.open ? frame : position;
+    busy.setAttribute('aria-busy', 'true');
+    const request = {};
+    pendingPhoto = request;
+    let keep = viewer.open && visibleIndex === index && !document.getElementById('cover-photo').hidden;
+    const preview = viewer.open && !keep && photo.thumbnailUrl
+      ? albumPhotos.thumbnail(photo).ready.then(image => {
+          if (image && pendingPhoto === request) {
+            displayPhoto(image);
+            keep = true;
+          }
+        })
+      : undefined;
+    const image = await task.ready;
+    if (!image) await preview;
+    if (pendingPhoto !== request) return;
+    pendingPhoto = undefined;
+    busy.removeAttribute('aria-busy');
+    if (image || !keep) displayPhoto(image);
+  }
+
+  function restorePhoto() {
+    cancelPhoto();
+    index = visibleIndex;
+    const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
+    if (thumbnail) displayPhoto(thumbnail);
   }
 
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
@@ -657,25 +703,24 @@ function photoCarousel() {
   }
   if (opener) opener.onclick = event => {
     if (event.detail && swiped) return;
-    pendingPhoto?.removeAttribute('src');
-    pendingPhoto = undefined;
-    index = visibleIndex;
-    openPhotoViewer();
+    openPhotoViewer(photos[visibleIndex]);
+    showPhoto(visibleIndex);
   };
 
-  return urls => {
-    photos = urls;
+  function showPhotos(items) {
+    cancelPhoto();
+    photos = items;
     swipe = null;
-    pendingPhoto?.removeAttribute('src');
-    pendingPhoto = undefined;
+    if (opener) opener.disabled = true;
     photoTemplate.hidden = unavailable.hidden = true;
     document.getElementById('cover-photo').replaceWith(photoTemplate);
     controls.hidden = photos.length < 2;
     position.textContent = '1/' + photos.length;
     if (photos.length) showPhoto(0);
-  };
+  }
+  return {showPhotos, restorePhoto};
 }
-const showPhotos = photoCarousel();
+const {showPhotos, restorePhoto} = photoCarousel();
 </script>
 <script>
 const byId = id => document.getElementById(id);

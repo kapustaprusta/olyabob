@@ -1,7 +1,8 @@
 /* The album shares the form preview's photo, typography and audio stickers. */
 #preview .back { text-decoration: none }
 #photo-open { border: 0; padding: 0; border-radius: 6px; background: none; cursor: zoom-in }
-#photo-open:has([hidden]) { display: none }
+#photo-open:disabled { display: none }
+#photo-open .photo-unavailable { inset: 0; color: var(--ink); background: var(--paper); border-radius: 6px }
 #photo-open:focus-visible { outline-offset: 6px }
 #photo-open img { display: block; width: 100%; height: 100% }
 :root:has(#photo-viewer[open]) { overflow: hidden }
@@ -28,10 +29,46 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
 #photo-viewer[open] { display: flex; align-items: center; justify-content: center }
 #photo-viewer:focus { outline: none }
 #viewer-frame { position: relative; cursor: default }
+:where(.print, #photo-position)::before, #viewer-frame::after { opacity: 0 }
+:where(.print, #photo-position)[aria-busy]::before,
+#viewer-frame[aria-busy]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: var(--ring-size, 18px);
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: photo-loading .8s linear .15s infinite;
+}
+@keyframes photo-loading {
+  from { opacity: 1 }
+  to { opacity: 1; transform: rotate(1turn) }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.print, #photo-position)[aria-busy]::before,
+  #viewer-frame[aria-busy]::after {
+    animation-duration: 0s;
+    animation-iteration-count: 1;
+    animation-fill-mode: forwards;
+  }
+}
+#photo-position::before { left: 7px; --ring-size: 9px }
+#photo-position[aria-busy] { padding-left: 25px; transition: padding-left 0s .15s }
+#viewer-frame[aria-busy]::after {
+  --ring-size: 24px;
+  --shade: rgb(16 15 19 / 60%);
+  inset: 0;
+  margin: auto;
+  background: var(--shade);
+  box-shadow: 0 0 0 10px var(--shade);
+}
+#viewer-frame[aria-busy] .photo-unavailable { visibility: hidden }
 #photo-viewer img {
   display: block;
-  max-width: 100cqw;
-  max-height: 100cqh;
+  width: min(100cqw, 100cqh * var(--photo-ratio));
+  aspect-ratio: var(--photo-ratio);
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 0 0 5px var(--paper), 0 12px 36px rgb(16 15 19 / 24%);

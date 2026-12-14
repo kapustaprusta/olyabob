@@ -34,7 +34,6 @@ let listPosition;
 function storyRow(story, index) {
   const row = rowTemplate.content.firstElementChild.cloneNode(true);
   row.querySelector('a').href = '#story/' + story.id;
-  row.querySelector('img').src = (story.photos?.[0] || story.photo).url;
   const sender = row.querySelector('.sender');
   sender.textContent = senderSignature(story.sender);
   sender.hidden = !sender.textContent;
@@ -63,6 +62,7 @@ function showPage() {
   } else {
     stopCard();
     listPosition = null;
+    if (page === contents) albumPhotos.preload(albumStories, storyList.children);
   }
   (restore?.link || page).focus({preventScroll: true});
   window.scrollTo(0, restore?.top || 0);

@@ -545,6 +545,7 @@ main { container-type: inline-size; min-height: 100svh; background: var(--paper)
 }
 #story-list li:first-child a { padding-block: 8.462cqw 5.641cqw }
 .print {
+  position: relative;
   width: 32.564cqw;
   aspect-ratio: 127 / 147;
   margin-left: 1.538cqw;
@@ -553,6 +554,8 @@ main { container-type: inline-size; min-height: 100svh; background: var(--paper)
   background: var(--pink);
   transform: rotate(-3deg);
 }
+.print[aria-busy]::before { inset: 0 0 3.077cqw; margin: auto }
+.print[aria-busy] .story-photo { opacity: 0 }
 li:nth-child(3n+2) .print { background: var(--yellow); transform: rotate(3deg) }
 li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
 .story-photo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 4px }
@@ -585,7 +588,8 @@ li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
 /* The album shares the form preview's photo, typography and audio stickers. */
 #preview .back { text-decoration: none }
 #photo-open { border: 0; padding: 0; border-radius: 6px; background: none; cursor: zoom-in }
-#photo-open:has([hidden]) { display: none }
+#photo-open:disabled { display: none }
+#photo-open .photo-unavailable { inset: 0; color: var(--ink); background: var(--paper); border-radius: 6px }
 #photo-open:focus-visible { outline-offset: 6px }
 #photo-open img { display: block; width: 100%; height: 100% }
 :root:has(#photo-viewer[open]) { overflow: hidden }
@@ -612,10 +616,46 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
 #photo-viewer[open] { display: flex; align-items: center; justify-content: center }
 #photo-viewer:focus { outline: none }
 #viewer-frame { position: relative; cursor: default }
+:where(.print, #photo-position)::before, #viewer-frame::after { opacity: 0 }
+:where(.print, #photo-position)[aria-busy]::before,
+#viewer-frame[aria-busy]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: var(--ring-size, 18px);
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: photo-loading .8s linear .15s infinite;
+}
+@keyframes photo-loading {
+  from { opacity: 1 }
+  to { opacity: 1; transform: rotate(1turn) }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.print, #photo-position)[aria-busy]::before,
+  #viewer-frame[aria-busy]::after {
+    animation-duration: 0s;
+    animation-iteration-count: 1;
+    animation-fill-mode: forwards;
+  }
+}
+#photo-position::before { left: 7px; --ring-size: 9px }
+#photo-position[aria-busy] { padding-left: 25px; transition: padding-left 0s .15s }
+#viewer-frame[aria-busy]::after {
+  --ring-size: 24px;
+  --shade: rgb(16 15 19 / 60%);
+  inset: 0;
+  margin: auto;
+  background: var(--shade);
+  box-shadow: 0 0 0 10px var(--shade);
+}
+#viewer-frame[aria-busy] .photo-unavailable { visibility: hidden }
 #photo-viewer img {
   display: block;
-  max-width: 100cqw;
-  max-height: 100cqh;
+  width: min(100cqw, 100cqh * var(--photo-ratio));
+  aspect-ratio: var(--photo-ratio);
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 0 0 5px var(--paper), 0 12px 36px rgb(16 15 19 / 24%);
@@ -809,10 +849,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <figure>
             <div class="cover-media">
               <span class="cover-burst" aria-hidden="true"></span>
-              <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer">
+              <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer" disabled>
                 <img id="cover-photo" alt="Фото из истории" draggable="false" hidden>
+                <span class="photo-unavailable" hidden>Открыть фото</span>
               </button>
-              <span class="photo-unavailable" hidden>Фото недоступно</span>
               <span class="star star-left" aria-hidden="true"></span>
               <span class="star star-small" aria-hidden="true"></span>
               <span class="star star-right" aria-hidden="true"></span>
@@ -878,6 +918,109 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </li>
   </template>
 <script>
+// Sharing requests matters for the local server: it serves one file per photo with no-store.
+const albumPhotos = (() => {
+  const cache = new Map();
+  const queue = new Map();
+  const saveData = navigator.connection?.saveData;
+  let active = 0;
+
+  function pump() {
+    for (const start of queue.values()) {
+      if (active >= 2) break;
+      start();
+    }
+  }
+
+  async function load(source, url, reuseFile) {
+    let objectUrl;
+    try {
+      // Local stories use one file for the list, card and viewer. The browser
+      // releases its blob URL on page unload. Demo images already have data URLs.
+      if (reuseFile && location.protocol !== 'file:' && !url.startsWith('data:')) {
+        const response = await fetch(url, {priority: source.fetchPriority});
+        if (!response.ok) throw new Error('Photo unavailable');
+        objectUrl = URL.createObjectURL(await response.blob());
+      }
+      source.src = objectUrl || url;
+      await source.decode();
+      return source;
+    } catch {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      cache.delete(url);
+    }
+  }
+
+  function request(photo, {preview = false, background = false} = {}) {
+    const url = (preview && photo.thumbnailUrl) || photo.url;
+    let task = cache.get(url);
+    if (!task) {
+      const source = new Image();
+      source.draggable = false;
+      source.fetchPriority = background ? 'low' : 'high';
+      task = {source};
+      cache.set(url, task);
+      task.ready = new Promise(resolve => {
+        queue.set(url, async () => {
+          queue.delete(url);
+          const original = url === photo.url;
+          if (original) active++;
+          task.image = await load(source, url, !photo.thumbnailUrl);
+          resolve(task.image);
+          if (original) {
+            active--;
+            pump();
+          }
+        });
+      });
+    }
+    if (!background && !task.image) {
+      task.source.fetchPriority = 'high';
+      queue.get(url)?.();
+    }
+    return task;
+  }
+
+  function preload(stories, rows) {
+    // Queue every cover before any extra photos from the same list.
+    stories.forEach((story, i) => {
+      const frame = rows[i].querySelector('.print');
+      const image = frame.querySelector('img');
+      if (image.hasAttribute('src') || frame.hasAttribute('aria-busy')) return;
+      frame.setAttribute('aria-busy', 'true');
+      function finish() {
+        image.hidden = !image.naturalWidth;
+        frame.removeAttribute('aria-busy');
+      }
+      image.onload = image.onerror = finish;
+      const cover = story.photos?.[0] || story.photo;
+      if (cover.thumbnailUrl) {
+        image.src = cover.thumbnailUrl;
+      } else {
+        request(cover, {background: true}).ready.then(loaded => {
+          if (loaded) image.src = loaded.src;
+          else finish();
+        });
+      }
+    });
+    if (!saveData) {
+      for (const story of stories) {
+        const photos = story.photos?.length ? story.photos : [story.photo];
+        for (const photo of photos) request(photo, {background: true});
+      }
+    }
+    if (queue.size) requestAnimationFrame(pump);
+  }
+
+  return {
+    preload,
+    original: photo => request(photo),
+    thumbnail: photo => request(photo, {preview: true}),
+    cachedThumbnail: photo => cache.get(photo.thumbnailUrl || photo.url)?.image,
+  };
+})();
+</script>
+<script>
 // The standalone form and album both render one story card at a time.
 function photoCarousel() {
   const media = document.querySelector('.cover-media');
@@ -887,6 +1030,7 @@ function photoCarousel() {
   const position = document.getElementById('photo-position');
   const opener = document.getElementById('photo-open');
   const viewer = document.getElementById('photo-viewer');
+  const frame = document.getElementById('viewer-frame');
   let pendingPhoto;
   let photos = [];
   let index = 0;
@@ -894,27 +1038,72 @@ function photoCarousel() {
   let swipe;
   let swiped = false;
 
-  async function showPhoto(target) {
-    index = (target + photos.length) % photos.length;
-    // Keep the displayed frame intact until the latest selection is ready to paint.
-    pendingPhoto?.removeAttribute('src');
-    const next = photoTemplate.cloneNode();
-    pendingPhoto = next;
-    next.src = photos[index];
-    try {
-      await next.decode();
-      next.hidden = false;
-    } catch {
-      next.hidden = true;
-    }
-    if (pendingPhoto !== next) return;
+  function cancelPhoto() {
+    // The form owns its temporary image. Album requests are shared with the list.
+    if (!viewer) pendingPhoto?.removeAttribute('src');
     pendingPhoto = undefined;
+    position.removeAttribute('aria-busy');
+    frame?.removeAttribute('aria-busy');
+  }
+
+  function displayPhoto(image) {
+    const current = document.getElementById('cover-photo');
+    if (viewer?.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
     visibleIndex = index;
+    const next = image || photoTemplate;
+    next.id = 'cover-photo';
+    next.hidden = !image;
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
-    document.getElementById('cover-photo').replaceWith(next);
+    if (current !== next) current.replaceWith(next);
+    if (opener) opener.disabled = false;
     unavailable.hidden = !next.hidden;
     position.textContent = (index + 1) + '/' + photos.length;
+  }
+
+  async function showPhoto(target) {
+    cancelPhoto();
+    index = (target + photos.length) % photos.length;
+    const photo = photos[index];
+    if (!viewer) {
+      const next = photoTemplate.cloneNode();
+      pendingPhoto = next;
+      next.src = photo;
+      const image = await next.decode().then(() => next, () => null);
+      if (pendingPhoto !== next) return;
+      pendingPhoto = undefined;
+      displayPhoto(image);
+      return;
+    }
+
+    const task = viewer.open ? albumPhotos.original(photo) : albumPhotos.thumbnail(photo);
+    if (task.image) return displayPhoto(task.image);
+    const busy = viewer.open ? frame : position;
+    busy.setAttribute('aria-busy', 'true');
+    const request = {};
+    pendingPhoto = request;
+    let keep = viewer.open && visibleIndex === index && !document.getElementById('cover-photo').hidden;
+    const preview = viewer.open && !keep && photo.thumbnailUrl
+      ? albumPhotos.thumbnail(photo).ready.then(image => {
+          if (image && pendingPhoto === request) {
+            displayPhoto(image);
+            keep = true;
+          }
+        })
+      : undefined;
+    const image = await task.ready;
+    if (!image) await preview;
+    if (pendingPhoto !== request) return;
+    pendingPhoto = undefined;
+    busy.removeAttribute('aria-busy');
+    if (image || !keep) displayPhoto(image);
+  }
+
+  function restorePhoto() {
+    cancelPhoto();
+    index = visibleIndex;
+    const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
+    if (thumbnail) displayPhoto(thumbnail);
   }
 
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
@@ -945,25 +1134,24 @@ function photoCarousel() {
   }
   if (opener) opener.onclick = event => {
     if (event.detail && swiped) return;
-    pendingPhoto?.removeAttribute('src');
-    pendingPhoto = undefined;
-    index = visibleIndex;
-    openPhotoViewer();
+    openPhotoViewer(photos[visibleIndex]);
+    showPhoto(visibleIndex);
   };
 
-  return urls => {
-    photos = urls;
+  function showPhotos(items) {
+    cancelPhoto();
+    photos = items;
     swipe = null;
-    pendingPhoto?.removeAttribute('src');
-    pendingPhoto = undefined;
+    if (opener) opener.disabled = true;
     photoTemplate.hidden = unavailable.hidden = true;
     document.getElementById('cover-photo').replaceWith(photoTemplate);
     controls.hidden = photos.length < 2;
     position.textContent = '1/' + photos.length;
     if (photos.length) showPhoto(0);
-  };
+  }
+  return {showPhotos, restorePhoto};
 }
-const showPhotos = photoCarousel();
+const {showPhotos, restorePhoto} = photoCarousel();
 </script>
 <script>
 function senderSignature(value) {
@@ -1017,22 +1205,31 @@ const missingPhoto = cardMedia.querySelector('.photo-unavailable');
 let recordedSeconds = 0;
 let voiceStarted = false;
 
-function openPhotoViewer() {
+function sizeViewer(image) {
+  photoViewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
+}
+
+function openPhotoViewer(source) {
   const photo = document.getElementById('cover-photo');
-  if (photo.hidden) return;
   photoOpen.focus({preventScroll: true});
-  const snapshot = photo.cloneNode();
-  snapshot.removeAttribute('id');
-  snapshot.alt = '';
-  photoOpen.replaceChildren(snapshot);
+  if (!photo.hidden) sizeViewer(photo);
+  if (!photo.hidden && (location.protocol === 'file:' || photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
+    const snapshot = photo.cloneNode();
+    snapshot.removeAttribute('id');
+    snapshot.alt = '';
+    photoOpen.replaceChildren(snapshot);
+  }
+  missingPhoto.textContent = 'Фото недоступно';
   document.getElementById('viewer-frame').append(photo, missingPhoto, photoControls);
   photoViewer.showModal();
 }
 
 function closePhotoViewer() {
   if (!photoViewer.open) return;
-  photoOpen.replaceChildren(document.getElementById('cover-photo'));
-  songBadge.before(missingPhoto, photoControls);
+  restorePhoto();
+  missingPhoto.textContent = 'Открыть фото';
+  photoOpen.replaceChildren(document.getElementById('cover-photo'), missingPhoto);
+  songBadge.before(photoControls);
   photoViewer.close();
 }
 
@@ -1130,7 +1327,13 @@ function renderCard(story, index) {
   card.dataset.tone = ['pink', 'yellow', 'blue'][index % 3];
   const signature = senderSignature(story.sender);
   const caption = [story.recipient?.trim(), signature].filter(Boolean).join(' ');
-  showPhotos((story.photos || [story.photo]).map(photo => photo.url));
+  const photos = story.photos?.length ? story.photos : [story.photo];
+  if (!navigator.connection?.saveData) {
+    for (const photo of photos) {
+      if (photo.thumbnailUrl) albumPhotos.thumbnail(photo);
+    }
+  }
+  showPhotos(photos);
   for (const [id, text] of [['caption', caption], ['card-title', story.title], ['card-message', story.message]]) {
     const element = document.getElementById(id);
     element.textContent = text?.trim() || '';
@@ -1185,7 +1388,6 @@ let listPosition;
 function storyRow(story, index) {
   const row = rowTemplate.content.firstElementChild.cloneNode(true);
   row.querySelector('a').href = '#story/' + story.id;
-  row.querySelector('img').src = (story.photos?.[0] || story.photo).url;
   const sender = row.querySelector('.sender');
   sender.textContent = senderSignature(story.sender);
   sender.hidden = !sender.textContent;
@@ -1214,6 +1416,7 @@ function showPage() {
   } else {
     stopCard();
     listPosition = null;
+    if (page === contents) albumPhotos.preload(albumStories, storyList.children);
   }
   (restore?.link || page).focus({preventScroll: true});
   window.scrollTo(0, restore?.top || 0);

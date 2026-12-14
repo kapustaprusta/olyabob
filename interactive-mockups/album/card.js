@@ -49,22 +49,31 @@ const missingPhoto = cardMedia.querySelector('.photo-unavailable');
 let recordedSeconds = 0;
 let voiceStarted = false;
 
-function openPhotoViewer() {
+function sizeViewer(image) {
+  photoViewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
+}
+
+function openPhotoViewer(source) {
   const photo = document.getElementById('cover-photo');
-  if (photo.hidden) return;
   photoOpen.focus({preventScroll: true});
-  const snapshot = photo.cloneNode();
-  snapshot.removeAttribute('id');
-  snapshot.alt = '';
-  photoOpen.replaceChildren(snapshot);
+  if (!photo.hidden) sizeViewer(photo);
+  if (!photo.hidden && (location.protocol === 'file:' || photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
+    const snapshot = photo.cloneNode();
+    snapshot.removeAttribute('id');
+    snapshot.alt = '';
+    photoOpen.replaceChildren(snapshot);
+  }
+  missingPhoto.textContent = 'Фото недоступно';
   document.getElementById('viewer-frame').append(photo, missingPhoto, photoControls);
   photoViewer.showModal();
 }
 
 function closePhotoViewer() {
   if (!photoViewer.open) return;
-  photoOpen.replaceChildren(document.getElementById('cover-photo'));
-  songBadge.before(missingPhoto, photoControls);
+  restorePhoto();
+  missingPhoto.textContent = 'Открыть фото';
+  photoOpen.replaceChildren(document.getElementById('cover-photo'), missingPhoto);
+  songBadge.before(photoControls);
   photoViewer.close();
 }
 
@@ -162,7 +171,13 @@ function renderCard(story, index) {
   card.dataset.tone = ['pink', 'yellow', 'blue'][index % 3];
   const signature = senderSignature(story.sender);
   const caption = [story.recipient?.trim(), signature].filter(Boolean).join(' ');
-  showPhotos((story.photos || [story.photo]).map(photo => photo.url));
+  const photos = story.photos?.length ? story.photos : [story.photo];
+  if (!navigator.connection?.saveData) {
+    for (const photo of photos) {
+      if (photo.thumbnailUrl) albumPhotos.thumbnail(photo);
+    }
+  }
+  showPhotos(photos);
   for (const [id, text] of [['caption', caption], ['card-title', story.title], ['card-message', story.message]]) {
     const element = document.getElementById(id);
     element.textContent = text?.trim() || '';

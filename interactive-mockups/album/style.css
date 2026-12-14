@@ -79,6 +79,7 @@ main { container-type: inline-size; min-height: 100svh; background: var(--paper)
 }
 #story-list li:first-child a { padding-block: 8.462cqw 5.641cqw }
 .print {
+  position: relative;
   width: 32.564cqw;
   aspect-ratio: 127 / 147;
   margin-left: 1.538cqw;
@@ -87,6 +88,8 @@ main { container-type: inline-size; min-height: 100svh; background: var(--paper)
   background: var(--pink);
   transform: rotate(-3deg);
 }
+.print[aria-busy]::before { inset: 0 0 3.077cqw; margin: auto }
+.print[aria-busy] .story-photo { opacity: 0 }
 li:nth-child(3n+2) .print { background: var(--yellow); transform: rotate(3deg) }
 li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
 .story-photo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 4px }
