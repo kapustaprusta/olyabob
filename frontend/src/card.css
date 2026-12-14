@@ -29,7 +29,7 @@
   border-radius: 6px;
   background: var(--frame);
 }
-#cover-photo, #photo-controls {
+.cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: 2deg;
   position: absolute;
   left: 17.6923%;
@@ -39,20 +39,20 @@
   transform: rotate(var(--photo-angle));
   transform-origin: top left;
 }
-#preview[data-palette="2"] :is(#cover-photo, #photo-controls) {
+#preview[data-palette="2"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: -2.5deg;
   left: 16.1538%;
   top: 16.6667%;
 }
-#cover-photo {
+.cover-media :is(#cover-photo, #photo-open img) {
   object-fit: contain;
   background: var(--paper);
   padding: 2px;
   border-radius: 6px;
   box-shadow: 0 0 0 5px var(--paper);
 }
-#cover-photo.is-portrait { object-fit: cover; padding: 0 }
-.cover-media:has(.cover-badge:not([hidden])) #cover-photo:not(.is-portrait) { padding-bottom: 9cqw }
+.cover-media :is(#cover-photo, #photo-open img).is-portrait { object-fit: cover; padding: 0 }
+.cover-media:has(.cover-badge:not([hidden])) :is(#cover-photo, #photo-open img):not(.is-portrait) { padding-bottom: 9cqw }
 .star {
   position: absolute;
   aspect-ratio: 1;

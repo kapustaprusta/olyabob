@@ -45,7 +45,7 @@
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         К обложке
       </a>
-      <h1 id="stories-heading">Поздравления</h1>
+      <h1 id="stories-heading">Истории</h1>
       <ul id="story-list" role="list"></ul>
     </section>
 
@@ -53,13 +53,15 @@
       <div id="preview" class="screen">
         <a class="back" href="#stories">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          К поздравлениям
+          К историям
         </a>
         <article>
           <figure>
             <div class="cover-media">
               <span class="cover-burst" aria-hidden="true"></span>
-              <img id="cover-photo" alt="Фото из истории" draggable="false">
+              <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer">
+                <img id="cover-photo" alt="Фото из истории" draggable="false" hidden>
+              </button>
               <span class="photo-unavailable" hidden>Фото недоступно</span>
               <span class="star star-left" aria-hidden="true"></span>
               <span class="star star-small" aria-hidden="true"></span>
@@ -98,6 +100,11 @@
             </div>
             <figcaption id="caption"></figcaption>
           </figure>
+          <dialog id="photo-viewer" aria-label="Просмотр фото">
+            <button type="button" id="photo-close" aria-label="Закрыть" autofocus>
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+          </dialog>
           <p id="audio-status" role="status"></p>
           <h1 id="card-title" tabindex="-1"></h1>
           <p id="card-message"></p>

@@ -174,7 +174,7 @@ audio { display: block; width: 100%; margin-top: 8px }
   background: #d97aa8;
 }
 .cover-burst { position: absolute; top: 9.5238%; left: 35.641%; width: 51.7949%; color: var(--blue) }
-#cover-photo, #photo-controls {
+.cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: 2deg;
   position: absolute;
   left: 17.6923%;
@@ -184,15 +184,15 @@ audio { display: block; width: 100%; margin-top: 8px }
   transform: rotate(var(--photo-angle));
   transform-origin: top left;
 }
-#cover-photo {
+.cover-media :is(#cover-photo, #photo-open img) {
   object-fit: contain;
   background: var(--paper);
   padding: 2px;
   border-radius: 6px;
   box-shadow: 0 0 0 5px var(--paper);
 }
-#cover-photo.is-portrait { object-fit: cover; padding: 0 }
-.cover-media:has(.cover-badge:not([hidden])) #cover-photo:not(.is-portrait) { padding-bottom: 9cqw }
+.cover-media :is(#cover-photo, #photo-open img).is-portrait { object-fit: cover; padding: 0 }
+.cover-media:has(.cover-badge:not([hidden])) :is(#cover-photo, #photo-open img):not(.is-portrait) { padding-bottom: 9cqw }
 .star {
   position: absolute;
   background: #ffe46a;

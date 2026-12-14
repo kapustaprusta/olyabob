@@ -58,6 +58,8 @@ const photoTemplate = byId<HTMLImageElement>('cover-photo')
 const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
 const controls = byId('photo-controls')
 const counter = byId('photo-position')
+const opener = byId('photo-open')
+const viewer = byId<HTMLDialogElement>('photo-viewer')
 // Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
 const thumbnails = new Map<string, HTMLImageElement>()
 const thumbnailLimit = 20
@@ -66,7 +68,9 @@ let pendingPhoto: HTMLImageElement | undefined
 let prefetched: HTMLImageElement | undefined
 let photos: Photo[] = []
 let index = 0
+let visibleIndex = 0
 let swipe: PointerEvent | undefined
+let swiped = false
 
 function loadImage(url: string, priority: 'high' | 'low') {
   const image = photoTemplate.cloneNode() as HTMLImageElement
@@ -98,6 +102,7 @@ export function preloadNeighbors({ photos }: Story) {
 }
 
 function displayPhoto(image: HTMLImageElement) {
+  visibleIndex = index
   image.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
   image.classList.toggle('is-portrait', image.naturalHeight > image.naturalWidth)
   byId('cover-photo').replaceWith(image)
@@ -109,10 +114,19 @@ function displayPhoto(image: HTMLImageElement) {
 async function showPhoto(position: number) {
   index = (position + photos.length) % photos.length
   // Keep the visible photo and its number together until the next frame is ready.
-  counter.setAttribute('aria-busy', 'true')
   pendingPhoto?.removeAttribute('src')
-  const thumb = thumbnailFor(photos[index])
-  const url = photos[index].displayUrl ?? photos[index].url
+  pendingPhoto = undefined
+  const photo = photos[index]
+  const url = viewer.open ? photo.url : photo.displayUrl ?? photo.url
+  // Enlarge the photo that was tapped, keeping its decoded pixels until the original arrives.
+  const current = byId<HTMLImageElement>('cover-photo')
+  const keep = viewer.open && visibleIndex === index && !current.hidden
+  if (keep && current.getAttribute('src') === url) {
+    counter.removeAttribute('aria-busy')
+    return
+  }
+  counter.setAttribute('aria-busy', 'true')
+  const thumb = keep ? undefined : thumbnailFor(photo)
   let next = prefetched
   prefetched = undefined
   if (next?.getAttribute('src') !== url) {
@@ -138,11 +152,12 @@ async function showPhoto(position: number) {
   }
   if (pendingPhoto !== next) return
   pendingPhoto = undefined
-  if (!next.hidden || byId('cover-photo') !== thumb) displayPhoto(next)
+  if (next.hidden && keep) counter.removeAttribute('aria-busy')
+  else if (!next.hidden || byId('cover-photo') !== thumb) displayPhoto(next)
 
   // Only warm the next album slide, after the current one is ready.
   const following = photos[index + 1]?.displayUrl
-  if (following && !connection?.saveData) {
+  if (!viewer.open && following && !connection?.saveData) {
     prefetched = loadImage(following, 'low')
   }
 }
@@ -156,18 +171,54 @@ document.addEventListener('keydown', event => {
   event.preventDefault()
   showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1))
 })
-media.onpointerdown = event => {
-  if (photos.length < 2 || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button,a')) return
-  swipe = event
-  media.setPointerCapture(event.pointerId)
+for (const area of [media, viewer]) {
+  area.onpointerdown = event => {
+    swiped = false
+    const target = event.target as Element
+    if (photos.length < 2 || !event.isPrimary || event.button !== 0 || target.closest('button:not(#photo-open),a')) return
+    swipe = event
+    const capture = opener.contains(target) ? opener : area
+    capture.setPointerCapture(event.pointerId)
+  }
+  area.onpointercancel = () => { swipe = undefined }
+  area.onpointerup = event => {
+    if (!swipe || swipe.pointerId !== event.pointerId) return
+    const dx = event.clientX - swipe.clientX
+    const dy = event.clientY - swipe.clientY
+    swipe = undefined
+    swiped = Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)
+    if (swiped) showPhoto(index + (dx < 0 ? 1 : -1))
+  }
 }
-media.onpointercancel = () => { swipe = undefined }
-media.onpointerup = event => {
-  if (!swipe || swipe.pointerId !== event.pointerId) return
-  const dx = event.clientX - swipe.clientX
-  const dy = event.clientY - swipe.clientY
-  swipe = undefined
-  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) showPhoto(index + (dx < 0 ? 1 : -1))
+
+function closeViewer() {
+  if (!viewer.open) return
+  opener.replaceChildren(byId('cover-photo'))
+  songBadge.before(missing, controls)
+  viewer.close()
+}
+
+export function enablePhotoViewer() {
+  opener.append(photoTemplate)
+  opener.hidden = false
+  opener.onclick = event => {
+    const photo = byId('cover-photo')
+    if (photo.hidden || (event.detail && swiped)) return
+    opener.focus({ preventScroll: true })
+    // Keep the card visible behind the blurred backdrop while the carousel moves into the dialog.
+    const snapshot = photo.cloneNode() as HTMLImageElement
+    snapshot.removeAttribute('id')
+    snapshot.alt = ''
+    opener.replaceChildren(snapshot)
+    viewer.append(photo, missing, controls)
+    viewer.showModal()
+    showPhoto(visibleIndex)
+  }
+  byId('photo-close').onclick = closeViewer
+  viewer.oncancel = event => {
+    event.preventDefault()
+    closeViewer()
+  }
 }
 
 function fitCaption() {
@@ -199,6 +250,7 @@ export function showSong(song: Song) {
 audioBadge.onclick = voice.toggle
 
 export function stopCard() {
+  closeViewer()
   photos = []
   swipe = undefined
   pendingPhoto?.removeAttribute('src')

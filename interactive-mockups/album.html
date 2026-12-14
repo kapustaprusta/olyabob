@@ -181,7 +181,7 @@ audio { display: block; width: 100%; margin-top: 8px }
   background: #d97aa8;
 }
 .cover-burst { position: absolute; top: 9.5238%; left: 35.641%; width: 51.7949%; color: var(--blue) }
-#cover-photo, #photo-controls {
+.cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: 2deg;
   position: absolute;
   left: 17.6923%;
@@ -191,15 +191,15 @@ audio { display: block; width: 100%; margin-top: 8px }
   transform: rotate(var(--photo-angle));
   transform-origin: top left;
 }
-#cover-photo {
+.cover-media :is(#cover-photo, #photo-open img) {
   object-fit: contain;
   background: var(--paper);
   padding: 2px;
   border-radius: 6px;
   box-shadow: 0 0 0 5px var(--paper);
 }
-#cover-photo.is-portrait { object-fit: cover; padding: 0 }
-.cover-media:has(.cover-badge:not([hidden])) #cover-photo:not(.is-portrait) { padding-bottom: 9cqw }
+.cover-media :is(#cover-photo, #photo-open img).is-portrait { object-fit: cover; padding: 0 }
+.cover-media:has(.cover-badge:not([hidden])) :is(#cover-photo, #photo-open img):not(.is-portrait) { padding-bottom: 9cqw }
 .star {
   position: absolute;
   background: #ffe46a;
@@ -350,7 +350,8 @@ audio { display: block; width: 100%; margin-top: 8px }
 .submit-story { margin: auto 24px 0; padding-top: 20px }
 #submit-status { margin: 0 0 10px; font-size: 15px; line-height: 21px }
 #submit-status:empty { display: none }
-#add-story { width: 100%; border-radius: 12px; font: 800 16px/22px "Card Manrope", Arial, sans-serif }
+#add-story, #another-story { width: 100%; border-radius: 12px; font: 800 16px/22px "Card Manrope", Arial, sans-serif }
+#another-story { gap: 8px }
 .submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
 .submit-arrow img { display: block; width: 13.67px; height: 13.67px }
 #confirmation {
@@ -362,7 +363,7 @@ audio { display: block; width: 100%; margin-top: 8px }
 }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation figure { margin: 103px 0 0 }
+#confirmation figure { margin: clamp(24px, 100svh - 540px, 103px) 0 24px }
 #confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
 #confirmation figcaption { margin-top: 13px }
 #confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
@@ -583,6 +584,64 @@ li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
   <style>
 /* The album shares the form preview's photo, typography and audio stickers. */
 #preview .back { text-decoration: none }
+#photo-open { border: 0; padding: 0; border-radius: 6px; background: none; cursor: zoom-in }
+#photo-open:has([hidden]) { display: none }
+#photo-open:focus-visible { outline-offset: 6px }
+#photo-open img { display: block; width: 100%; height: 100% }
+:root:has(#photo-viewer[open]) { overflow: hidden }
+#photo-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding-inline: clamp(20px, 5vw, 88px);
+  padding-block: min(14dvh, clamp(64px, 9dvh, 100px));
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: white;
+  touch-action: pan-y pinch-zoom;
+}
+#photo-viewer::backdrop {
+  background: rgb(25 20 30 / 48%);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+#photo-viewer[open] { display: flex; align-items: center; justify-content: center }
+#photo-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgb(16 15 19 / 24%);
+}
+#photo-viewer .photo-unavailable { inset: 0; pointer-events: none }
+#photo-viewer #photo-controls { position: absolute; inset: 0 6px }
+#photo-viewer #photo-position {
+  top: max(16px, env(safe-area-inset-top));
+  right: 50%;
+  transform: translateX(50%);
+  height: 28px;
+  font-size: 14px;
+}
+#photo-viewer #photo-controls svg { width: 32px; height: 32px; padding: 6px }
+#photo-close {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(16 15 19 / 60%);
+  color: white;
+}
+#photo-viewer button:focus-visible { outline-color: white }
+#detail.pointer-focus :is(#photo-open, #photo-close, #photo-controls button):focus { outline: none }
 .cover-burst {
   left: 33.3333%;
   top: 7.619%;
@@ -596,7 +655,7 @@ li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
 }
 #preview[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
 #preview[data-tone="blue"] .cover-media::before { background: var(--blue) }
-#preview[data-tone="blue"] :is(#cover-photo, #photo-controls) {
+#preview[data-tone="blue"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: -2.5deg;
   left: 16.1538%;
   top: 16.6667%;
@@ -749,7 +808,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         К обложке
       </a>
-      <h1 id="stories-heading">Поздравления</h1>
+      <h1 id="stories-heading">Истории</h1>
       <ul id="story-list" role="list"></ul>
     </section>
 
@@ -757,13 +816,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div id="preview" class="screen">
         <a class="back" href="#stories">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          К поздравлениям
+          К историям
         </a>
         <article>
           <figure>
             <div class="cover-media">
               <span class="cover-burst" aria-hidden="true"></span>
-              <img id="cover-photo" alt="Фото из истории" draggable="false">
+              <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer">
+                <img id="cover-photo" alt="Фото из истории" draggable="false" hidden>
+              </button>
               <span class="photo-unavailable" hidden>Фото недоступно</span>
               <span class="star star-left" aria-hidden="true"></span>
               <span class="star star-small" aria-hidden="true"></span>
@@ -802,6 +863,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             </div>
             <figcaption id="caption"></figcaption>
           </figure>
+          <dialog id="photo-viewer" aria-label="Просмотр фото">
+            <button type="button" id="photo-close" aria-label="Закрыть" autofocus>
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+          </dialog>
           <p id="audio-status" role="status"></p>
           <h1 id="card-title" tabindex="-1"></h1>
           <p id="card-message"></p>
@@ -834,10 +900,14 @@ function photoCarousel() {
   const unavailable = media.querySelector('.photo-unavailable');
   const controls = document.getElementById('photo-controls');
   const position = document.getElementById('photo-position');
+  const opener = document.getElementById('photo-open');
+  const viewer = document.getElementById('photo-viewer');
   let pendingPhoto;
   let photos = [];
   let index = 0;
+  let visibleIndex = 0;
   let swipe;
+  let swiped = false;
 
   async function showPhoto(target) {
     index = (target + photos.length) % photos.length;
@@ -854,6 +924,7 @@ function photoCarousel() {
     }
     if (pendingPhoto !== next) return;
     pendingPhoto = undefined;
+    visibleIndex = index;
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
     document.getElementById('cover-photo').replaceWith(next);
@@ -869,18 +940,30 @@ function photoCarousel() {
     event.preventDefault();
     showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1));
   });
-  media.onpointerdown = event => {
-    if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button, a')) return;
-    swipe = event;
-    media.setPointerCapture(event.pointerId);
-  };
-  media.onpointercancel = () => { swipe = null; };
-  media.onpointerup = event => {
-    if (event.pointerId !== swipe?.pointerId) return;
-    const dx = event.clientX - swipe.clientX;
-    const dy = event.clientY - swipe.clientY;
-    swipe = null;
-    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) showPhoto(index + (dx > 0 ? -1 : 1));
+  for (const area of [media, viewer].filter(Boolean)) {
+    area.onpointerdown = event => {
+      swiped = false;
+      if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(#photo-open), a')) return;
+      swipe = event;
+      const capture = opener?.contains(event.target) ? opener : area;
+      capture.setPointerCapture(event.pointerId);
+    };
+    area.onpointercancel = () => { swipe = null; };
+    area.onpointerup = event => {
+      if (event.pointerId !== swipe?.pointerId) return;
+      const dx = event.clientX - swipe.clientX;
+      const dy = event.clientY - swipe.clientY;
+      swipe = null;
+      swiped = Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy);
+      if (swiped) showPhoto(index + (dx > 0 ? -1 : 1));
+    };
+  }
+  if (opener) opener.onclick = event => {
+    if (event.detail && swiped) return;
+    pendingPhoto?.removeAttribute('src');
+    pendingPhoto = undefined;
+    index = visibleIndex;
+    openPhotoViewer();
   };
 
   return urls => {
@@ -942,8 +1025,36 @@ const voiceError = 'Не удалось воспроизвести запись.
 const coverVoice = document.getElementById('cover-voice');
 const coverTime = document.getElementById('voice-duration');
 const waveStops = card.querySelectorAll('#cover-wave-progress stop');
+const photoOpen = document.getElementById('photo-open');
+const photoViewer = document.getElementById('photo-viewer');
+const photoControls = document.getElementById('photo-controls');
+const missingPhoto = cardMedia.querySelector('.photo-unavailable');
 let recordedSeconds = 0;
 let voiceStarted = false;
+
+function openPhotoViewer() {
+  const photo = document.getElementById('cover-photo');
+  if (photo.hidden) return;
+  photoOpen.focus({preventScroll: true});
+  const snapshot = photo.cloneNode();
+  snapshot.removeAttribute('id');
+  snapshot.alt = '';
+  photoOpen.replaceChildren(snapshot);
+  photoViewer.append(photo, missingPhoto, photoControls);
+  photoViewer.showModal();
+}
+
+function closePhotoViewer() {
+  if (!photoViewer.open) return;
+  photoOpen.replaceChildren(document.getElementById('cover-photo'));
+  songBadge.before(missingPhoto, photoControls);
+  photoViewer.close();
+}
+document.getElementById('photo-close').onclick = closePhotoViewer;
+photoViewer.oncancel = event => {
+  event.preventDefault();
+  closePhotoViewer();
+};
 
 function fitCaption() {
   if (!cardMedia.clientHeight) return;
@@ -1007,6 +1118,7 @@ audioBadge.onclick = async () => {
 };
 
 function stopCard() {
+  closePhotoViewer();
   songBadge.hidden = audioBadge.hidden = true;
   songBadge.removeAttribute('href');
   audioStatus.textContent = '';
@@ -1124,7 +1236,7 @@ async function loadStories() {
   const item = document.createElement('li');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  status.textContent = 'Загружаем поздравления…';
+  status.textContent = 'Загружаем истории…';
   item.append(status);
   storyList.replaceChildren(item);
   try {
@@ -1134,7 +1246,7 @@ async function loadStories() {
     if (!Array.isArray(records)) throw new Error('Unexpected story list');
     if (item.isConnected && !contents.hidden) setStories(records);
   } catch {
-    status.textContent = 'Не удалось загрузить поздравления. ';
+    status.textContent = 'Не удалось загрузить истории. ';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'secondary';
@@ -1145,6 +1257,10 @@ async function loadStories() {
 }
 
 history.scrollRestoration = 'manual';
+window.addEventListener('pointerdown', () => detail.classList.add('pointer-focus'));
+window.addEventListener('keydown', event => {
+  if (['Tab', 'Enter', ' '].includes(event.key)) detail.classList.remove('pointer-focus');
+});
 window.addEventListener('hashchange', showPage);
 if (localAlbum) showPage();
 else setStories(demoStories);

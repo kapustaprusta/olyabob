@@ -42,8 +42,36 @@ const voiceError = 'Не удалось воспроизвести запись.
 const coverVoice = document.getElementById('cover-voice');
 const coverTime = document.getElementById('voice-duration');
 const waveStops = card.querySelectorAll('#cover-wave-progress stop');
+const photoOpen = document.getElementById('photo-open');
+const photoViewer = document.getElementById('photo-viewer');
+const photoControls = document.getElementById('photo-controls');
+const missingPhoto = cardMedia.querySelector('.photo-unavailable');
 let recordedSeconds = 0;
 let voiceStarted = false;
+
+function openPhotoViewer() {
+  const photo = document.getElementById('cover-photo');
+  if (photo.hidden) return;
+  photoOpen.focus({preventScroll: true});
+  const snapshot = photo.cloneNode();
+  snapshot.removeAttribute('id');
+  snapshot.alt = '';
+  photoOpen.replaceChildren(snapshot);
+  photoViewer.append(photo, missingPhoto, photoControls);
+  photoViewer.showModal();
+}
+
+function closePhotoViewer() {
+  if (!photoViewer.open) return;
+  photoOpen.replaceChildren(document.getElementById('cover-photo'));
+  songBadge.before(missingPhoto, photoControls);
+  photoViewer.close();
+}
+document.getElementById('photo-close').onclick = closePhotoViewer;
+photoViewer.oncancel = event => {
+  event.preventDefault();
+  closePhotoViewer();
+};
 
 function fitCaption() {
   if (!cardMedia.clientHeight) return;
@@ -107,6 +135,7 @@ audioBadge.onclick = async () => {
 };
 
 function stopCard() {
+  closePhotoViewer();
   songBadge.hidden = audioBadge.hidden = true;
   songBadge.removeAttribute('href');
   audioStatus.textContent = '';

@@ -1,5 +1,5 @@
 import { byId, loadPage } from './main'
-import { musicService, preloadNeighbors, renderCard, signature, songLink, stopCard, type Story } from './card'
+import { enablePhotoViewer, musicService, preloadNeighbors, renderCard, signature, songLink, stopCard, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
 import '../../interactive-mockups/album/collage.css'
@@ -43,6 +43,7 @@ function storyRow(story: AlbumStory) {
 }
 
 function openAlbum() {
+  enablePhotoViewer()
   const portrait = byId<HTMLImageElement>('album-portrait')
   const collage = cover.querySelector<HTMLElement>('.collage')!
   collage.style.visibility = 'hidden'
@@ -140,9 +141,15 @@ function openAlbum() {
   }
 
   history.scrollRestoration = 'manual'
-  // WebKit can show a focus ring when restoring the story link after a tap.
-  window.addEventListener('pointerdown', () => { focusOptions.focusVisible = false })
-  window.addEventListener('keydown', () => { focusOptions.focusVisible = true })
+  // WebKit may draw rings when the dialog moves focus after a tap. Keep keyboard navigation visible.
+  window.addEventListener('pointerdown', () => {
+    focusOptions.focusVisible = false
+    detail.classList.add('pointer-focus')
+  })
+  window.addEventListener('keydown', event => {
+    focusOptions.focusVisible = true
+    if (['Tab', 'Enter', ' '].includes(event.key)) detail.classList.remove('pointer-focus')
+  })
   window.addEventListener('scroll', updateBackBar)
   window.addEventListener('hashchange', navigate)
   navigate()

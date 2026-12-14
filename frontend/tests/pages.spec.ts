@@ -530,7 +530,8 @@ test('пустой альбом не содержит демоисторий', a
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [] }))
   await page.goto('/album/olya')
   await page.getByText('Погнали!').click()
-  await expect(page.locator('#empty')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Истории', exact: true })).toBeVisible()
+  await expect(page.getByText('Здесь появятся истории от друзей.')).toBeVisible()
   await expect(page.locator('#story-list li')).toHaveCount(0)
 })
 
@@ -797,10 +798,87 @@ test('карусель листается с клавиатуры, свайпо�
   await page.mouse.move(box.x + box.width * .3, y)
   await page.mouse.up()
   await expect(page.locator('#photo-position')).toHaveText('1/3')
-  await page.getByText('К поздравлениям').click()
+  await page.getByText('К историям').click()
   await rows.last().click()
   await expect(cover).toHaveAttribute('src', '/photo')
   await expect(page.locator('#photo-controls')).toBeHidden()
+})
+
+test('фото увеличивается на размытом фоне, после Esc карточка показывает выбранный кадр', async ({ page }) => {
+  const viewport = { width: 960, height: 720 }
+  await page.setViewportSize(viewport)
+  const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, displayUrl: '/slide/' + i }))
+  const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  await page.route('**/slide/*', route => route.fulfill({ path: cake }))
+  await page.route('**/full/*', route => route.fulfill({ path: train }))
+  await page.goto('/album/olya#story/1')
+  const cover = page.locator('#cover-photo')
+  await page.locator('#photo-next').click()
+  await expect(cover).toHaveAttribute('src', '/slide/2')
+  const cardPhoto = (await cover.boundingBox())!
+  await cover.click()
+
+  const viewer = page.getByRole('dialog')
+  const image = viewer.locator('img')
+  await expect(image).toHaveAttribute('src', '/full/2')
+  await expect(image).toBeVisible()
+  await expect(image).toHaveCSS('object-fit', 'contain')
+  expect(await viewer.boundingBox()).toEqual({ x: 0, y: 0, ...viewport })
+  await expect(viewer).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const filter = await viewer.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter)
+  expect(filter).toMatch(/blur\([1-9]\d*px\)/)
+  const { x, y, width, height } = (await image.boundingBox())!
+  expect(width).toBeGreaterThan(cardPhoto.width)
+  expect(height).toBeGreaterThan(cardPhoto.height)
+  expect(Math.min(x, y, viewport.width - x - width, viewport.height - y - height)).toBeGreaterThan(0)
+
+  await viewer.getByRole('button', { name: 'Следующее фото' }).click()
+  await expect(image).toHaveAttribute('src', '/full/3')
+  await page.mouse.move(600, 360)
+  await page.mouse.down()
+  await page.mouse.move(360, 360)
+  await page.mouse.up()
+  await expect(image).toHaveAttribute('src', '/full/1')
+  await page.keyboard.press('ArrowLeft')
+  await expect(image).toHaveAttribute('src', '/full/3')
+  await expect(viewer.getByRole('status')).toHaveText('3/3')
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await expect(cover).toHaveAttribute('src', /\/3$/)
+  await expect(page.locator('#photo-position')).toHaveText('3/3')
+})
+
+test('одиночное фото открывается без стрелок, рамка фокуса видна только с клавиатуры', async ({ page }) => {
+  const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  await page.route('**/photo', route => route.fulfill({ path: photo }))
+  await page.goto('/album/olya#story/1')
+  const open = page.getByRole('button', { name: 'Увеличить фото' })
+  const viewer = page.getByRole('dialog')
+  const close = viewer.getByRole('button', { name: 'Закрыть' })
+
+  await page.locator('#cover-photo').click()
+  await expect(viewer.locator('img')).toHaveAttribute('src', '/photo')
+  await expect(viewer.getByRole('button')).toHaveCount(1)
+  await expect(close).toBeFocused()
+  await expect(close).toHaveCSS('outline-style', 'none')
+  await close.click()
+  await expect(viewer).toBeHidden()
+  await expect(open).toBeFocused()
+  await expect(open).toHaveCSS('outline-style', 'none')
+
+  await page.keyboard.press('Enter')
+  await expect(close).toBeFocused()
+  await expect(close).toHaveCSS('outline-style', 'solid')
+  await page.keyboard.press('Enter')
+  await expect(open).toBeFocused()
+  await expect(open).toHaveCSS('outline-style', 'solid')
+
+  await page.keyboard.press('Enter')
+  await close.click()
+  await expect(open).toBeFocused()
+  await expect(open).toHaveCSS('outline-style', 'none')
 })
 
 test('«Погнали!» и возврат из карточки по ссылке или через браузер обновляют список', async ({ page }) => {
@@ -836,7 +914,7 @@ test('«Погнали!» и возврат из карточки по ссыл�
 
   const third = { ...story, id: '3', title: 'Первый поезд к морю' }
   records.push(third)
-  await page.getByText('К поздравлениям').click()
+  await page.getByText('К историям').click()
   await expect(titles).toHaveText([story.title, next.title, third.title])
   await expect(page.locator('#story-list a').nth(1)).toBeFocused()
   expect(requests).toBe(3)
@@ -850,7 +928,7 @@ test('«Погнали!» и возврат из карточки по ссыл�
   expect(requests).toBe(4)
 })
 
-test.describe('возврат к списку поздравлений', () => {
+test.describe('возврат к списку историй', () => {
   test.use({ hasTouch: true })
 
   test('рамка фокуса видна с клавиатуры и скрыта после касания', async ({ page }) => {
@@ -860,7 +938,7 @@ test.describe('возврат к списку поздравлений', () => {
     await page.route('**/photo', route => route.fulfill({ path: photo }))
     await page.goto('/album/olya#stories')
     const row = page.locator('#story-list a[href="#story/1"]')
-    const back = page.getByText('К поздравлениям')
+    const back = page.getByText('К историям')
 
     await row.tap()
     await back.tap()
@@ -889,7 +967,7 @@ test('при возврате список доступен сразу, даже
   await page.route(url, route => route.fulfill({ json: [story] }))
   await page.route('**/photo', route => route.fulfill({ path: photo }))
   await page.goto('/album/olya#story/1')
-  const back = page.getByText('К поздравлениям')
+  const back = page.getByText('К историям')
   const row = page.locator('#story-list a')
   await expect(back).toBeVisible()
 
@@ -954,7 +1032,7 @@ test('цвет списка и карточки определяется пал�
     await expect(page.locator('#card-title')).toHaveText(story.title)
     await expect(page.locator('#preview')).toHaveAttribute('data-palette', String(story.palette))
     expect(await page.locator('.cover-media').evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(color)
-    await page.getByText('К поздравлениям').click()
+    await page.getByText('К историям').click()
     await expect(row.locator('a')).toBeFocused()
   }
   await page.getByText('К обложке').click()
@@ -1005,7 +1083,7 @@ test('ссылки назад остаются сверху при прокру�
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await expect(page.locator('#card-title')).not.toBeInViewport()
   await expectSeparator(true)
-  await clickBack('К поздравлениям')
+  await clickBack('К историям')
   await waitForPage('#stories')
   await expect(row).toBeFocused()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top)

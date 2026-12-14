@@ -80,7 +80,7 @@ async function loadStories() {
   const item = document.createElement('li');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  status.textContent = 'Загружаем поздравления…';
+  status.textContent = 'Загружаем истории…';
   item.append(status);
   storyList.replaceChildren(item);
   try {
@@ -90,7 +90,7 @@ async function loadStories() {
     if (!Array.isArray(records)) throw new Error('Unexpected story list');
     if (item.isConnected && !contents.hidden) setStories(records);
   } catch {
-    status.textContent = 'Не удалось загрузить поздравления. ';
+    status.textContent = 'Не удалось загрузить истории. ';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'secondary';
@@ -101,6 +101,10 @@ async function loadStories() {
 }
 
 history.scrollRestoration = 'manual';
+window.addEventListener('pointerdown', () => detail.classList.add('pointer-focus'));
+window.addEventListener('keydown', event => {
+  if (['Tab', 'Enter', ' '].includes(event.key)) detail.classList.remove('pointer-focus');
+});
 window.addEventListener('hashchange', showPage);
 if (localAlbum) showPage();
 else setStories(demoStories);

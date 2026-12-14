@@ -1,6 +1,7 @@
 <figure>
   <div class="cover-media">
     <span class="cover-burst" aria-hidden="true"></span>
+    <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer" hidden></button>
     <img id="cover-photo" alt="Фото из истории" draggable="false">
     <span class="photo-unavailable" hidden>Фото недоступно</span>
     <span class="star star-left" aria-hidden="true"></span>
@@ -40,6 +41,11 @@
   </div>
   <figcaption id="caption"></figcaption>
 </figure>
+<dialog id="photo-viewer" aria-label="Просмотр фото">
+  <button type="button" id="photo-close" aria-label="Закрыть" autofocus>
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</dialog>
 <p id="audio-status" role="status"></p>
 <h1 id="card-title" tabindex="-1"></h1>
 <p id="card-message"></p>

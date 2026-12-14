@@ -5,10 +5,14 @@ function photoCarousel() {
   const unavailable = media.querySelector('.photo-unavailable');
   const controls = document.getElementById('photo-controls');
   const position = document.getElementById('photo-position');
+  const opener = document.getElementById('photo-open');
+  const viewer = document.getElementById('photo-viewer');
   let pendingPhoto;
   let photos = [];
   let index = 0;
+  let visibleIndex = 0;
   let swipe;
+  let swiped = false;
 
   async function showPhoto(target) {
     index = (target + photos.length) % photos.length;
@@ -25,6 +29,7 @@ function photoCarousel() {
     }
     if (pendingPhoto !== next) return;
     pendingPhoto = undefined;
+    visibleIndex = index;
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
     document.getElementById('cover-photo').replaceWith(next);
@@ -40,18 +45,30 @@ function photoCarousel() {
     event.preventDefault();
     showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1));
   });
-  media.onpointerdown = event => {
-    if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button, a')) return;
-    swipe = event;
-    media.setPointerCapture(event.pointerId);
-  };
-  media.onpointercancel = () => { swipe = null; };
-  media.onpointerup = event => {
-    if (event.pointerId !== swipe?.pointerId) return;
-    const dx = event.clientX - swipe.clientX;
-    const dy = event.clientY - swipe.clientY;
-    swipe = null;
-    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) showPhoto(index + (dx > 0 ? -1 : 1));
+  for (const area of [media, viewer].filter(Boolean)) {
+    area.onpointerdown = event => {
+      swiped = false;
+      if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(#photo-open), a')) return;
+      swipe = event;
+      const capture = opener?.contains(event.target) ? opener : area;
+      capture.setPointerCapture(event.pointerId);
+    };
+    area.onpointercancel = () => { swipe = null; };
+    area.onpointerup = event => {
+      if (event.pointerId !== swipe?.pointerId) return;
+      const dx = event.clientX - swipe.clientX;
+      const dy = event.clientY - swipe.clientY;
+      swipe = null;
+      swiped = Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy);
+      if (swiped) showPhoto(index + (dx > 0 ? -1 : 1));
+    };
+  }
+  if (opener) opener.onclick = event => {
+    if (event.detail && swiped) return;
+    pendingPhoto?.removeAttribute('src');
+    pendingPhoto = undefined;
+    index = visibleIndex;
+    openPhotoViewer();
   };
 
   return urls => {
