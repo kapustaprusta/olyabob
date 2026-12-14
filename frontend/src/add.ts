@@ -9,6 +9,7 @@ const editor = byId('story')
 const fields = editor.querySelector<HTMLElement>('.fields')!
 const preview = byId('preview')
 const confirmation = byId('confirmation')
+const confirmationPhoto = byId<HTMLImageElement>('confirmation-photo')
 const sender = byId<HTMLInputElement>('sender')
 const recipient = byId<HTMLInputElement>('recipient')
 const title = byId<HTMLInputElement>('title')
@@ -37,7 +38,7 @@ let music = true
 let decoding = false
 let request: AbortController | undefined
 let metadata: Promise<void> | undefined
-let draft: Story
+let draft: Story | undefined
 let previous: Draft['previous']
 
 function saveDraft() {
@@ -256,7 +257,7 @@ async function digest(file: Blob) {
   return hash
 }
 
-async function fingerprint() {
+async function fingerprint(draft: Story) {
   const audio = draft.audio
   const images = []
   for (const photo of photos) images.push(await digest(photo.file))
@@ -296,7 +297,7 @@ async function openPreview() {
       audio: music ? (url ? { kind: 'song', url } : null) : voice.recording ?? null,
     }
     const audio = draft.audio
-    const retry = previous && previous.content === await fingerprint() ? previous : undefined
+    const retry = previous && previous.content === await fingerprint(draft) ? previous : undefined
     if (signal.aborted) return
     if (retry && audio?.kind === 'song') {
       audio.title = retry.title
@@ -339,9 +340,9 @@ window.addEventListener('popstate', () => {
   show(editor)
 })
 
-async function submission() {
+async function submission(draft: Story) {
   const audio = draft.audio
-  const content = await fingerprint()
+  const content = await fingerprint(draft)
   if (previous?.content !== content) {
     const track = audio?.kind === 'song' ? audio : undefined
     previous = { content, id: crypto.randomUUID(), title: track?.title, artist: track?.artist }
@@ -374,13 +375,13 @@ const submissionErrors: Record<number, string> = {
 }
 
 submit.onclick = async () => {
-  if (submit.disabled || preview.hidden) return
+  if (submit.disabled || preview.hidden || !draft) return
   submit.disabled = back.disabled = true
   submitStatus.textContent = ''
   byId('add-story-label').textContent = 'Добавляем…'
   try {
     await metadata
-    const current = await submission()
+    const current = await submission(draft)
     // Persist the UUID and song metadata before the first byte can reach the server.
     await saveDraft()
     const response = await fetch(api + '/stories', {
@@ -402,22 +403,28 @@ submit.onclick = async () => {
     if (!response.ok || (await response.json()).id !== current.id) throw new Error('Story not confirmed')
     await storage.clear()
     history.replaceState(null, '')
-    byId<HTMLImageElement>('confirmation-photo').src = draft.photo.url
+    confirmationPhoto.src = draft.photo.url
     byId('confirmation-title').textContent = draft.title
     byId('confirmation-sender').textContent = signature(draft.sender)
     byId('confirmation-sender').hidden = false
     stopCard()
     show(confirmation)
-    // Only the first photo remains visible on the confirmation screen.
-    photoList.replaceChildren()
-    for (const photo of photos.splice(1)) URL.revokeObjectURL(photo.url)
+    // Reset while the editor is hidden, so we don't save a new, empty draft.
+    for (const photo of photos.splice(0)) {
+      if (photo !== draft.photo) URL.revokeObjectURL(photo.url)
+    }
+    renderPhotos()
+    photoStatus.textContent = ''
     for (const field of [...required, song]) field.value = ''
+    draft = undefined
     previous = undefined
+    voice.clear()
+    selectSong(true)
   } catch {
     submitStatus.textContent = 'Не удалось добавить историю. Попробуй ещё раз.'
   } finally {
     byId('add-story-label').textContent = 'Добавить историю'
-    submit.disabled = back.disabled = !confirmation.hidden
+    submit.disabled = back.disabled = false
   }
 }
 
@@ -428,6 +435,13 @@ loadPage('add', async base => {
   let warning = ''
   function showDraftStatus() {
     draftStatus.textContent = [restored, warning].filter(Boolean).join(' ')
+  }
+  byId('another-story').onclick = () => {
+    URL.revokeObjectURL(confirmationPhoto.src)
+    confirmationPhoto.removeAttribute('src')
+    restored = ''
+    showDraftStatus()
+    show(editor)
   }
   storage = createDraft(base, () => {
     warning = 'Не удалось сохранить черновик на этом устройстве. Не закрывай страницу до отправки.'

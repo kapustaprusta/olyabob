@@ -827,4 +827,21 @@ addStory.onclick = async () => {
     backToStory.disabled = false;
   }
 };
+
+byId('another-story').onclick = () => {
+  const cover = byId('confirmation-photo');
+  for (const url of [cover.src, voiceUrl]) {
+    if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+  }
+  cover.removeAttribute('src');
+  for (const field of [...requiredTextFields, song]) field.value = '';
+  voiceUrl = '';
+  recordedSeconds = 0;
+  replay.removeAttribute('src');
+  replay.load();
+  if (recordingSupported) recordStatus.textContent = '';
+  audioKind = 'song';
+  updateAudio();
+  show(story);
+};
 updateAudio();

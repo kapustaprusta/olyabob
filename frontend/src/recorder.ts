@@ -228,6 +228,14 @@ export function recorder(onChange: () => void) {
   window.addEventListener('pagehide', abandon)
   return {
     abandon,
+    clear() {
+      replay.clear()
+      if (saved) URL.revokeObjectURL(saved.url)
+      saved = undefined
+      if (supported) status.textContent = ''
+      timer.textContent = '0:00'
+      update()
+    },
     restore(recording: DraftVoice) {
       setRecording(recording)
       update()

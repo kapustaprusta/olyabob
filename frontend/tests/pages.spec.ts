@@ -358,6 +358,7 @@ test('запись голоса, прослушивание и отправка'
     await route.fulfill({ status: 201, json: { id: submission.get('id'), palette: 0 } })
   })
   await fill(page)
+  await page.locator('#song').fill('https://example.com/song')
   await page.locator('#choose-voice').click()
   await page.getByRole('button', { name: 'Начать запись' }).click()
   await expect(page.locator('#preview-button')).toBeDisabled()
@@ -372,6 +373,19 @@ test('запись голоса, прослушивание и отправка'
   expect((submission!.get('voice') as File).size).toBeGreaterThan(0)
   expect(Number(submission!.get('voice_duration_ms'))).toBeGreaterThan(0)
   expect(submission!.has('song_url')).toBe(false)
+
+  await page.getByRole('button', { name: 'Добавить новую историю' }).click()
+  await expect(page.locator('#song')).toBeVisible()
+  await expect(page.locator('#song')).toHaveValue('')
+  await page.locator('#choose-voice').click()
+  await expect(page.getByRole('button', { name: 'Начать запись' })).toBeVisible()
+  await expect(page.locator('#voice-replay')).not.toHaveAttribute('src')
+  await expect(page.locator('#rerecord')).toBeHidden()
+  await page.locator('#title').fill('Новая история')
+  await page.reload()
+  await expect(page.locator('#title')).toHaveValue('Новая история')
+  await expect(page.locator('#draft-status')).toHaveText('Черновик восстановлен на этом устройстве.')
+  await expect(page.locator('#photo-list img')).toHaveCount(0)
 })
 
 test('пустой альбом не содержит демоисторий', async ({ page }) => {

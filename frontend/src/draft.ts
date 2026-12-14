@@ -163,7 +163,6 @@ export function createDraft(key: string, onError: () => void) {
   }
 
   async function clear() {
-    last = undefined
     try {
       await pending
       // An older request may have finished while another tab edited its own copy.
@@ -177,6 +176,11 @@ export function createDraft(key: string, onError: () => void) {
       await bounded(finished(tx))
     } catch {
       unavailable()
+    } finally {
+      snapshot = null
+      photos = []
+      audio = undefined
+      last = undefined
     }
   }
 

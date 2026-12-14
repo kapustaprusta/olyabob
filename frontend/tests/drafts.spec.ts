@@ -14,6 +14,10 @@ test.beforeEach(async ({ context }) => {
 
 async function fill(page: Page) {
   await page.goto('/add/demo')
+  await fillFields(page)
+}
+
+async function fillFields(page: Page) {
   for (const [id, value] of Object.entries(fields)) await page.locator('#' + id).fill(value)
   await page.locator('#photo-file').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo })
   await expect(page.locator('#preview-button')).toBeEnabled()
@@ -25,6 +29,41 @@ async function submission(route: Route) {
     headers: { 'Content-Type': request.headers()['content-type'] },
   }).formData()
 }
+
+test('новая история начинается с пустой формы и получает свой UUID даже с теми же данными', async ({ page }) => {
+  const stories: FormData[] = []
+  await page.route(posts, async route => {
+    const body = await submission(route)
+    stories.push(body)
+    await route.fulfill({ json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.reload()
+  await expect(page.locator('#draft-status')).toContainText('Черновик восстановлен')
+  await page.locator('#photo-file').setInputFiles({ name: 'bad.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('bad') })
+  await expect(page.locator('#photo-status')).toBeVisible()
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  const cover = await page.locator('#confirmation-photo').getAttribute('src')
+  await page.getByRole('button', { name: 'Добавить новую историю' }).click()
+  await expect(page.locator('#story-heading')).toBeFocused()
+  await expect(page.locator('#draft-status')).toBeEmpty()
+  for (const id of Object.keys(fields)) await expect(page.locator('#' + id)).toHaveValue('')
+  await expect(page.locator('#photo-list img')).toHaveCount(0)
+  await expect(page.locator('#photo-button')).toHaveText('Добавить фото')
+  await expect(page.locator('#photo-status')).toBeEmpty()
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  expect(await page.evaluate(url => fetch(url).then(() => true, () => false), cover!)).toBe(false)
+
+  await fillFields(page)
+  await page.locator('#preview-button').click()
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(stories).toHaveLength(2)
+  expect(stories[1].get('id')).not.toBe(stories[0].get('id'))
+  expect(stories[1].getAll('photo')).toHaveLength(1)
+})
 
 test('после потери ответа черновик сохраняет все фото, поля, песню и UUID до успешной отправки', async ({ page }) => {
   const attempts: FormData[] = []
@@ -197,6 +236,8 @@ test('поздний успех отправки не стирает измен�
   await other.locator('#title').fill('Новая история')
   release()
   await expect(page.locator('#confirmation')).toBeVisible()
+  await page.getByRole('button', { name: 'Добавить новую историю' }).click()
+  await page.locator('#title').fill('Другая история')
   await other.reload()
   await expect(other.locator('#title')).toHaveValue('Новая история')
   await expect(other.locator('#photo-list img')).toBeVisible()

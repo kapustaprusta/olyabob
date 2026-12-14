@@ -343,7 +343,8 @@ audio { display: block; width: 100%; margin-top: 8px }
 .submit-story { margin: auto 24px 0; padding-top: 20px }
 #submit-status { margin: 0 0 10px; font-size: 15px; line-height: 21px }
 #submit-status:empty { display: none }
-#add-story { width: 100%; border-radius: 12px; font: 800 16px/22px "Card Manrope", Arial, sans-serif }
+#add-story, #another-story { width: 100%; border-radius: 12px; font: 800 16px/22px "Card Manrope", Arial, sans-serif }
+#another-story { gap: 8px }
 .submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
 .submit-arrow img { display: block; width: 13.67px; height: 13.67px }
 #confirmation {
@@ -355,7 +356,7 @@ audio { display: block; width: 100%; margin-top: 8px }
 }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation figure { margin: 103px 0 0 }
+#confirmation figure { margin: clamp(24px, 100svh - 540px, 103px) 0 24px }
 #confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
 #confirmation figcaption { margin-top: 13px }
 #confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }

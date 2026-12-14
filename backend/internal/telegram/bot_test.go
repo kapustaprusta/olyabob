@@ -97,9 +97,9 @@ func (s *stubAPI) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func testBot(t *testing.T, stories submitter) (*bot, *stubAPI) {
 	service := &stubAPI{t: t}
-	c := newClient("test")
-	c.http.Transport = service
-	return &bot{c, "write", stories, make(map[int64]*draft)}, service
+	b := newBot("test", "write", stories)
+	b.http.Transport = service
+	return b, service
 }
 
 func (b *bot) answer(t *testing.T, chat int64, msgs ...message) {
@@ -139,6 +139,47 @@ type recorder struct {
 func (s *recorder) Submit(_ context.Context, upload story.Upload) (story.Receipt, bool, error) {
 	s.uploads = append(s.uploads, upload)
 	return story.Receipt{}, s.err == nil, s.err
+}
+
+func TestAnotherStory(t *testing.T) {
+	store := &recorder{}
+	b, tg := testBot(t, store)
+	b.answer(t, 11, message{Text: "/start write"}, message{Text: "Лизы"}, message{Text: "Оле"}, message{Text: "Лето"},
+		message{Photo: []file{{ID: "image"}}}, message{Voice: &file{ID: "v", Duration: 3}},
+		message{Text: "Ура!"}, message{Text: previewButton}, message{Text: sendButton})
+	require.Len(t, store.uploads, 1)
+	require.Empty(t, b.drafts)
+	require.Equal(t, [][]string{{"Добавить новую историю"}}, tg.keyboard)
+
+	b.answer(t, 12, message{Text: anotherButton})
+	require.Equal(t, invite, tg.replies[len(tg.replies)-1])
+	require.Empty(t, b.drafts)
+	b.addKey = ""
+	b.answer(t, 11, message{Text: anotherButton})
+	require.Contains(t, tg.replies[len(tg.replies)-1], "закрыт")
+	require.Empty(t, b.drafts)
+	b.addKey = "write"
+	b.answer(t, 11, message{Text: sendButton})
+	require.Equal(t, [][]string{{anotherButton}}, tg.keyboard)
+	require.Len(t, store.uploads, 1)
+
+	b.answer(t, 11, message{Text: anotherButton}, message{Text: anotherButton})
+	d := b.drafts[11]
+	require.NotNil(t, d)
+	require.Equal(t, tg.replies[0], tg.replies[len(tg.replies)-1])
+	require.Equal(t, sender, d.step)
+	require.Len(t, d.fields, 1)
+	require.NotEmpty(t, d.fields.Get("id"))
+	require.NotEqual(t, store.uploads[0].Fields.Get("id"), d.fields.Get("id"))
+	require.Empty(t, d.photos)
+	require.Empty(t, d.voice)
+	b.answer(t, 11, message{Text: "Коли"}, message{Text: anotherButton})
+	require.Same(t, d, b.drafts[11])
+	require.Equal(t, recipient, d.step)
+	require.Equal(t, "Коли", d.fields.Get("sender"))
+	b.answer(t, 11, message{Text: "/cancel"}, message{Text: anotherButton})
+	require.Empty(t, b.drafts)
+	require.Equal(t, invite, tg.replies[len(tg.replies)-1])
 }
 
 func TestReviewAndRetry(t *testing.T) {
@@ -269,6 +310,7 @@ func TestPollToAlbumPostgres(t *testing.T) {
 	defer cancel()
 	tg.cancel = cancel
 	b.drafts[9] = &draft{updated: time.Now().Add(-25 * time.Hour)}
+	b.sent[10] = time.Now().Add(-25 * time.Hour)
 	jpeg, err := os.ReadFile("../../../interactive-mockups/friends-form/example-photo.jpg")
 	require.NoError(t, err)
 	tg.files = map[string]string{"full": string(jpeg), "a": "GIF89a image a", "b": "GIF89a image b", "voice": "OggS\x00audio"}
@@ -288,13 +330,24 @@ func TestPollToAlbumPostgres(t *testing.T) {
 		{"update_id":111,"message":{"chat":{"type":"private","id":8},"text":"Выбрать обложку"}},
 		{"update_id":112,"message":{"chat":{"type":"private","id":8},"text":"3"}},
 		{"update_id":113,"message":{"chat":{"type":"private","id":8},"text":"Добавить в альбом"}},
-		{"update_id":114,"message":{"chat":{"type":"private","id":8},"text":"/send"}}
+		{"update_id":114,"message":{"chat":{"type":"private","id":8},"text":"/send"}},
+		{"update_id":115,"message":{"chat":{"type":"private","id":8},"text":"Добавить новую историю"}},
+		{"update_id":116,"message":{"chat":{"type":"private","id":8},"text":"Лизы"}},
+		{"update_id":117,"message":{"chat":{"type":"private","id":8},"text":"Ольчику"}},
+		{"update_id":118,"message":{"chat":{"type":"private","id":8},"text":"Зима"}},
+		{"update_id":119,"message":{"chat":{"type":"private","id":8},"photo":[{"file_id":"a"}]}},
+		{"update_id":120,"message":{"chat":{"type":"private","id":8},"text":"Без аудио"}},
+		{"update_id":121,"message":{"chat":{"type":"private","id":8},"text":"Обнимаю!"}},
+		{"update_id":122,"message":{"chat":{"type":"private","id":8},"text":"Предпросмотр"}},
+		{"update_id":123,"message":{"chat":{"type":"private","id":8},"text":"Добавить в альбом"}}
 	]`), &tg.updates))
 	b.poll(ctx)
-	require.EqualValues(t, 115, tg.offset)
+	require.EqualValues(t, 124, tg.offset)
 	require.Empty(t, b.drafts)
-	require.Equal(t, []string{"full", "a", "b", "b", "full", "a"}, tg.photos)
-	require.Equal(t, []string{"b", "full", "a", "voice"}, tg.downloads)
+	require.NotContains(t, b.sent, int64(10))
+	require.Equal(t, [][]string{{anotherButton}}, tg.keyboard)
+	require.Equal(t, []string{"full", "a", "b", "b", "full", "a", "a"}, tg.photos)
+	require.Equal(t, []string{"b", "full", "a", "voice", "a"}, tg.downloads)
 	require.Contains(t, tg.replies, "Спасибо! Твоя история в альбоме Оли.")
 
 	h, err := api.New(stories, "write", "read")
@@ -306,16 +359,16 @@ func TestPollToAlbumPostgres(t *testing.T) {
 		return w
 	}
 	var cards []struct {
-		Sender, Recipient, Title, Message string
-		Photo                             struct{ URL string }
-		Photos                            []struct{ URL string }
-		Audio                             struct {
+		ID, Sender, Recipient, Title, Message string
+		Photo                                 struct{ URL string }
+		Photos                                []struct{ URL string }
+		Audio                                 *struct {
 			Kind, URL string
 			Duration  float64
 		}
 	}
 	require.NoError(t, json.Unmarshal(get("/api/album/read/stories").Body.Bytes(), &cards))
-	require.Len(t, cards, 1)
+	require.Len(t, cards, 2)
 	c := cards[0]
 	require.Equal(t, "Лизы", c.Sender)
 	require.Equal(t, "Оле", c.Recipient)
@@ -326,9 +379,20 @@ func TestPollToAlbumPostgres(t *testing.T) {
 	require.Equal(t, c.Photo, c.Photos[0])
 	require.Equal(t, jpeg, get(c.Photos[1].URL).Body.Bytes())
 	require.Equal(t, tg.files["a"], get(c.Photos[2].URL).Body.String())
+	require.NotNil(t, c.Audio)
 	require.Equal(t, "voice", c.Audio.Kind)
 	require.Equal(t, 5.0, c.Audio.Duration)
 	voice := get(c.Audio.URL)
 	require.Equal(t, "audio/ogg", voice.Header().Get("Content-Type"))
 	require.Equal(t, tg.files["voice"], voice.Body.String())
+
+	second := cards[1]
+	require.NotEqual(t, c.ID, second.ID)
+	require.Equal(t, "Лизы", second.Sender)
+	require.Equal(t, "Ольчику", second.Recipient)
+	require.Equal(t, "Зима", second.Title)
+	require.Equal(t, "Обнимаю!", second.Message)
+	require.Len(t, second.Photos, 1)
+	require.Equal(t, tg.files["a"], get(second.Photo.URL).Body.String())
+	require.Nil(t, second.Audio)
 }

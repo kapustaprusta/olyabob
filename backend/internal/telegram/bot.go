@@ -28,6 +28,7 @@ type bot struct {
 	addKey  string
 	stories submitter
 	drafts  map[int64]*draft
+	sent    map[int64]time.Time
 }
 
 type draft struct {
@@ -57,15 +58,22 @@ const (
 	coverButton   = "Выбрать обложку"
 	rewriteButton = "Переписать текст"
 	sendButton    = "Добавить в альбом"
+	anotherButton = "Добавить новую историю"
 	backButton    = "Назад"
 	cancelButton  = "Отменить"
 	invite        = "Чтобы добавить историю, открой ссылку-приглашение в этот чат и нажми «Старт»."
 	songHint      = "Поддерживаются Spotify, Apple Music и Яндекс Музыка."
 )
 
+func newBot(token, addKey string, stories submitter) *bot {
+	return &bot{
+		client: newClient(token), addKey: addKey, stories: stories,
+		drafts: make(map[int64]*draft), sent: make(map[int64]time.Time),
+	}
+}
+
 func Run(ctx context.Context, token, addKey string, stories submitter) {
-	b := bot{newClient(token), addKey, stories, make(map[int64]*draft)}
-	b.poll(ctx)
+	newBot(token, addKey, stories).poll(ctx)
 }
 
 func (b *bot) poll(ctx context.Context) {
@@ -77,7 +85,9 @@ func (b *bot) poll(ctx context.Context) {
 		err := b.call(ctx, "getUpdates", map[string]any{
 			"offset": offset, "timeout": 30, "limit": 1, "allowed_updates": []string{"message"},
 		}, &updates)
-		maps.DeleteFunc(b.drafts, func(_ int64, d *draft) bool { return time.Since(d.updated) >= 24*time.Hour })
+		cutoff := time.Now().Add(-24 * time.Hour)
+		maps.DeleteFunc(b.drafts, func(_ int64, d *draft) bool { return d.updated.Before(cutoff) })
+		maps.DeleteFunc(b.sent, func(_ int64, sent time.Time) bool { return sent.Before(cutoff) })
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.WarnContext(ctx, "Telegram polling failed", "error", err)
@@ -117,18 +127,25 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		if subtle.ConstantTimeCompare([]byte(key), []byte(b.addKey)) != 1 {
 			return b.send(ctx, chat, invite)
 		}
-		if d == nil {
-			d = &draft{fields: url.Values{"id": {uuid.NewString()}}}
-			b.drafts[chat] = d
-		}
 		text = "/start"
+	} else if d == nil {
+		// Reply keyboard buttons arrive as plain text, so check the chat first.
+		if _, ok := b.sent[chat]; !ok || text == "/cancel" || text == cancelButton {
+			delete(b.sent, chat)
+			return b.send(ctx, chat, invite)
+		}
+		if text != anotherButton {
+			return b.send(ctx, chat, "Твоя история уже в альбоме Оли.", anotherButton)
+		}
 	}
 	if d == nil {
-		return b.send(ctx, chat, invite)
+		delete(b.sent, chat)
+		d = &draft{fields: url.Values{"id": {uuid.NewString()}}}
+		b.drafts[chat] = d
 	}
 	d.updated = time.Now()
 	switch text {
-	case "/start", "/help":
+	case "/start", "/help", anotherButton:
 		return b.prompt(ctx, chat, d)
 	case "/cancel", cancelButton:
 		delete(b.drafts, chat)
@@ -335,7 +352,8 @@ func (b *bot) submit(ctx context.Context, chat int64, d *draft) error {
 	switch {
 	case err == nil:
 		delete(b.drafts, chat)
-		return b.send(ctx, chat, "Спасибо! Твоя история в альбоме Оли.")
+		b.sent[chat] = time.Now()
+		return b.send(ctx, chat, "Спасибо! Твоя история в альбоме Оли.", anotherButton)
 	case errors.Is(err, story.ErrTooLarge), errors.Is(err, story.ErrUnsupported):
 		d.step = photo
 		return b.send(ctx, chat, "Не получилось добавить вложение. Пришли фото заново, затем выбери аудио. Каждый файл — до 20 МБ.")
