@@ -64,7 +64,7 @@ test('две формы открыты вместе, в альбоме оста�
   expect(await frameColor(album)).toBe(after)
   const image = album.locator('#cover-photo')
   async function checkPhoto(path: string) {
-    await image.evaluate((img: HTMLImageElement) => img.decode())
+    await expect(image).toBeVisible()
     const response = await album.request.get((await image.getAttribute('src'))!)
     expect((await response.body()).equals(readFileSync(path))).toBe(true)
   }

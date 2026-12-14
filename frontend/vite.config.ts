@@ -8,7 +8,7 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: { '/api': process.env.API_ORIGIN ?? 'http://127.0.0.1:8080' },
+    proxy: { '^/api/': process.env.API_ORIGIN ?? 'http://127.0.0.1:8080' },
     fs: {
       allow: [
         '.',
@@ -22,10 +22,14 @@ export default defineConfig({
   plugins: [{
     name: 'album-pages',
     configureServer(server) {
-      server.middlewares.use((request, _, next) => {
+      server.middlewares.use((request, response, next) => {
         const path = request.url?.split('?')[0] ?? ''
-        const page = path.match(/^\/(add|album)(?:\/[^/]+)?\/?$/)
+        const page = path.match(/^\/(add|album)\/[^/]+\/?$/)
         if (page) request.url = `/${page[1]}/index.html`
+        else if (path !== '/' && !path.startsWith('/api/') && request.headers.accept?.includes('text/html')) {
+          response.writeHead(302, { Location: '/' }).end()
+          return
+        }
         next()
       })
     },

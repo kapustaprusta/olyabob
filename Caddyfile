@@ -12,8 +12,15 @@
 		@pages path / /add/* /album/*
 		header @pages Cache-Control no-store
 		root * /srv
-		rewrite /add/* /add/index.html
-		rewrite /album/* /album/index.html
+		@noKey path /add /add/ /album /album/
+		redir @noKey / 302
+		@page path_regexp page ^/(add|album)/[^/]+/?$
+		rewrite @page /{re.page.1}/index.html
 		file_server
+	}
+
+	handle_errors 404 {
+		@pageRequest method GET HEAD
+		redir @pageRequest / 302
 	}
 }

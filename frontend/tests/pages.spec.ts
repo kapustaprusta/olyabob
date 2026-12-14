@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const photo = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-photo.jpg', import.meta.url))
 const cake = fileURLToPath(new URL('../../interactive-mockups/album/assets/cake.jpg', import.meta.url))
+const train = fileURLToPath(new URL('../../interactive-mockups/album/assets/train.jpg', import.meta.url))
 const voice = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-voice.m4a', import.meta.url))
 const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса', message: 'С днём рождения!' }
 
@@ -60,12 +61,19 @@ test('главная остаётся на / и не раскрывает сод
   expect(apiRequests).toEqual([])
 })
 
-test('неверная ссылка, закрытый приём, повтор после сбоя', async ({ page }) => {
-  await page.goto('/add/')
-  await expect(page.getByText('Ссылка недействительна.', { exact: false })).toBeVisible()
-  await page.goto('/album/demo')
-  await expect(page.locator('#load-status')).toContainText('Ссылка недействительна')
-  await expect(page.locator('#cover')).toBeHidden()
+test('неизвестные страницы, неверные ключи и отсутствующие истории ведут на главную', async ({ page }) => {
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [] }))
+  for (const path of [
+    '/unknown?from=link', '/a/b/c', '/add/', '/album', '/add/demo/extra', '/album/olya/extra',
+    '/add/wrong', '/album/demo', '/album/wrong#stories', '/album/olya#unknown', '/album/olya#story/missing',
+  ]) {
+    await page.goto(path)
+    await expect(page, path).toHaveURL('/')
+    await expect(page.getByRole('heading', { name: 'Привет!' })).toBeVisible()
+  }
+})
+
+test('закрытый приём и повтор после сбоя', async ({ page }) => {
   await page.route('**/api/add/closed', route => route.fulfill({ status: 410 }))
   await page.goto('/add/closed')
   await expect(page.getByText('Приём поздравлений завершён.')).toBeVisible()
@@ -226,11 +234,8 @@ test('в предпросмотре и истории только вертик�
   async function checkPhoto(index: number, fit: 'cover' | 'contain') {
     const image = page.locator('#cover-photo')
     await expect(image).toBeVisible()
-    const size = await image.evaluate(async (img: HTMLImageElement) => {
-      await img.decode()
-      return [img.naturalWidth, img.naturalHeight]
-    })
-    expect(size).toEqual([photos[index].width, photos[index].height])
+    await expect(image).toHaveJSProperty('naturalWidth', photos[index].width)
+    await expect(image).toHaveJSProperty('naturalHeight', photos[index].height)
     await expect(image).toHaveCSS('object-fit', fit)
     if (fit === 'cover') await expect(image).toHaveCSS('padding', '0px')
     else await expect(image).not.toHaveCSS('padding-bottom', '0px')
@@ -407,6 +412,38 @@ test('пустой альбом не содержит демоисторий', a
   await page.getByText('Погнали!').click()
   await expect(page.locator('#empty')).toBeVisible()
   await expect(page.locator('#story-list li')).toHaveCount(0)
+})
+
+test('пока загружается следующее фото, вертикальный снимок сохраняет масштаб и номер', async ({ page }) => {
+  const photos = [{ url: '/cake' }, { url: '/train' }]
+  const story = {
+    ...fields, id: '1', palette: 0, photo: photos[0], photos,
+    audio: { kind: 'song', url: 'https://example.com/song' },
+  }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  await page.route('**/cake', route => route.fulfill({ path: cake }))
+  let hold!: (route: Route) => void
+  const pending = new Promise<Route>(resolve => { hold = resolve })
+  await page.route('**/train', hold)
+
+  await page.goto('/album/olya#story/1')
+  const cover = page.locator('#cover-photo')
+  const counter = page.locator('#photo-position')
+  await expect(cover).toHaveCSS('object-fit', 'cover')
+  await page.locator('#photo-next').click()
+  const next = await pending
+  await expect(cover).toBeVisible()
+  await expect(cover).toHaveAttribute('src', '/cake')
+  await expect(cover).toHaveCSS('object-fit', 'cover')
+  await expect(cover).toHaveCSS('padding', '0px')
+  await expect(counter).toHaveText('1/2')
+  await expect(cover).toHaveAttribute('alt', 'Фото 1 из 2')
+
+  await next.fulfill({ path: train })
+  await expect(counter).toHaveText('2/2')
+  await expect(cover).toHaveAttribute('src', '/train')
+  await expect(cover).toHaveAttribute('alt', 'Фото 2 из 2')
+  await expect(cover).toHaveCSS('object-fit', 'cover')
 })
 
 test('карусель листается с клавиатуры, свайпом и кнопками даже при недоступном снимке', async ({ page }) => {

@@ -24,7 +24,7 @@ export function loadPage(
     loading.hidden = background
     retry.hidden = true
     if (!match || match[1] !== section) {
-      status.textContent = invalidLink
+      location.replace('/')
       return
     }
 
@@ -36,8 +36,12 @@ export function loadPage(
         signal: AbortSignal.any?.([controller.signal, timeout]) ?? timeout,
       })
       if (controller.signal.aborted) return
-      if (response.status === 404 || response.status === 410) {
-        status.textContent = response.status === 410 ? closed : invalidLink
+      if (response.status === 404) {
+        location.replace('/')
+        return
+      }
+      if (response.status === 410) {
+        status.textContent = closed
         return
       }
       if (!response.ok) throw new Error('API unavailable')

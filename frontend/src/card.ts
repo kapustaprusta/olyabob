@@ -53,29 +53,37 @@ const status = byId('audio-status')
 const voice = player('cover-voice', 'audio-badge', 'voice-duration', 'cover-wave', 'audio-status')
 const wave = byId('cover-wave').querySelector('path')!
 const defaultWave = wave.getAttribute('d')!
-const photo = byId<HTMLImageElement>('cover-photo')
+const photoTemplate = byId<HTMLImageElement>('cover-photo')
 const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
 const controls = byId('photo-controls')
+const counter = byId('photo-position')
+let pendingPhoto: HTMLImageElement | undefined
 let photos: { url: string }[] = []
 let index = 0
 let swipe: PointerEvent | undefined
 
-function fitPhoto() {
-  const failed = photo.complete && !photo.naturalWidth
-  photo.hidden = failed
-  missing.hidden = !failed
-  photo.classList.toggle('is-portrait', photo.complete && photo.naturalHeight > photo.naturalWidth)
-}
-
-function showPhoto(position: number) {
+async function showPhoto(position: number) {
   index = (position + photos.length) % photos.length
-  photo.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
-  photo.src = photos[index].url
-  fitPhoto()
-  byId('photo-position').textContent = `${index + 1}/${photos.length}`
+  // Keep the displayed frame intact until the latest selection is ready to paint.
+  pendingPhoto?.removeAttribute('src')
+  const next = photoTemplate.cloneNode() as HTMLImageElement
+  pendingPhoto = next
+  next.src = photos[index].url
+  try {
+    await next.decode()
+    next.hidden = false
+  } catch {
+    next.hidden = true
+  }
+  if (pendingPhoto !== next) return
+  pendingPhoto = undefined
+  next.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
+  next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth)
+  byId('cover-photo').replaceWith(next)
+  missing.hidden = !next.hidden
+  counter.textContent = `${index + 1}/${photos.length}`
 }
 
-photo.onload = photo.onerror = fitPhoto
 byId('photo-prev').onclick = () => showPhoto(index - 1)
 byId('photo-next').onclick = () => showPhoto(index + 1)
 
@@ -130,7 +138,10 @@ audioBadge.onclick = voice.toggle
 export function stopCard() {
   photos = []
   swipe = undefined
-  photo.removeAttribute('src')
+  pendingPhoto?.removeAttribute('src')
+  pendingPhoto = undefined
+  photoTemplate.hidden = missing.hidden = true
+  byId('cover-photo').replaceWith(photoTemplate)
   controls.hidden = true
   songBadge.hidden = audioBadge.hidden = true
   songBadge.removeAttribute('href')
@@ -143,6 +154,7 @@ export function renderCard(story: Story) {
   applyPalette(byId('preview'), story.palette)
   photos = story.photos?.length ? story.photos : [story.photo]
   controls.hidden = photos.length < 2
+  counter.textContent = `1/${photos.length}`
   showPhoto(0)
   caption.textContent = story.recipient + ' ' + signature(story.sender)
   byId('card-title').textContent = story.title

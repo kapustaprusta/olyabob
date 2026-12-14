@@ -1,29 +1,37 @@
 // The standalone form and album both render one story card at a time.
 function photoCarousel() {
   const media = document.querySelector('.cover-media');
-  const image = document.getElementById('cover-photo');
+  const photoTemplate = document.getElementById('cover-photo');
   const unavailable = media.querySelector('.photo-unavailable');
   const controls = document.getElementById('photo-controls');
   const position = document.getElementById('photo-position');
+  let pendingPhoto;
   let photos = [];
   let index = 0;
   let swipe;
 
-  function fitPhoto() {
-    const failed = image.complete && !image.naturalWidth;
-    image.hidden = failed;
-    unavailable.hidden = !failed;
-    image.classList.toggle('is-portrait', image.complete && image.naturalHeight > image.naturalWidth);
-  }
-
-  function showPhoto(next) {
-    index = (next + photos.length) % photos.length;
-    image.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
-    image.src = photos[index];
-    fitPhoto();
+  async function showPhoto(target) {
+    index = (target + photos.length) % photos.length;
+    // Keep the displayed frame intact until the latest selection is ready to paint.
+    pendingPhoto?.removeAttribute('src');
+    const next = photoTemplate.cloneNode();
+    pendingPhoto = next;
+    next.src = photos[index];
+    try {
+      await next.decode();
+      next.hidden = false;
+    } catch {
+      next.hidden = true;
+    }
+    if (pendingPhoto !== next) return;
+    pendingPhoto = undefined;
+    next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
+    next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
+    document.getElementById('cover-photo').replaceWith(next);
+    unavailable.hidden = !next.hidden;
     position.textContent = (index + 1) + '/' + photos.length;
   }
-  image.onload = image.onerror = fitPhoto;
+
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
   document.getElementById('photo-next').onclick = () => showPhoto(index + 1);
   document.addEventListener('keydown', event => {
@@ -49,9 +57,13 @@ function photoCarousel() {
   return urls => {
     photos = urls;
     swipe = null;
+    pendingPhoto?.removeAttribute('src');
+    pendingPhoto = undefined;
+    photoTemplate.hidden = unavailable.hidden = true;
+    document.getElementById('cover-photo').replaceWith(photoTemplate);
     controls.hidden = photos.length < 2;
+    position.textContent = '1/' + photos.length;
     if (photos.length) showPhoto(0);
-    else image.removeAttribute('src');
   };
 }
 const showPhotos = photoCarousel();

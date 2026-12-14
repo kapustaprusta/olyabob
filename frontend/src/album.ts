@@ -69,9 +69,11 @@ function openAlbum() {
   function navigate() {
     cancelLoad?.()
     cancelLoad = undefined
-    const storyId = location.hash.match(/^#story\/(.+)$/)?.[1]
-    const onCover = !storyId && location.hash !== '#stories'
-    if (!currentPage || (currentPage === cover && !onCover)) {
+    const storyId = location.hash.match(/^#story\/([^/]+)$/)?.[1]
+    const onCover = !location.hash || location.hash === '#cover'
+    if (!onCover && location.hash !== '#stories' && !storyId) return location.replace('/')
+    const missingStory = storyId && !stories.some(story => story.id === storyId)
+    if (!currentPage || (currentPage === cover && !onCover) || missingStory) {
       cover.hidden = true
       cancelLoad = loadPage(onCover ? 'album' : 'stories', (_, data) => {
         if (!onCover) updateStories(data as AlbumStory[])
@@ -85,6 +87,7 @@ function openAlbum() {
 
   function showPage(onCover: boolean, storyId?: string) {
     const index = storyId ? stories.findIndex(story => story.id === storyId) : -1
+    if (storyId && index < 0) return location.replace('/')
     const page = onCover ? cover : index >= 0 ? detail : contents
     const returning = page === contents && currentPage === detail
     const restore = returning ? position : undefined
