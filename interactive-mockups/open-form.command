@@ -3,6 +3,7 @@ import argparse
 import base64
 import errno
 import hashlib
+import html
 import json
 import math
 import os
@@ -25,6 +26,7 @@ FORM_ASSETS = FORM.parent / 'friends-form'
 ALBUM = FORM.with_name('album.html')
 PAGES = {'/': FORM, '/album': ALBUM, '/album.html': ALBUM}
 MUSIC_PATH = re.compile(r'/api/yandex-music/(tracks|albums)/([0-9]{1,18})')
+PLAYLIST_PATH = re.compile(r'/api/playlists/(apple|yandex)/([a-zA-Z0-9._-]{1,132}(?:/[a-zA-Z0-9._-]{1,132})?)')
 STORIES_PATH = '/api/stories'
 MEDIA_PATH = re.compile(r'/api/stories/([0-9a-f-]{36})/(photo(?:-([2-9]|10))?|voice)')
 STORY_DB = Path.home() / 'Library' / 'Application Support' / 'olyabob' / 'stories.sqlite3'
@@ -36,20 +38,62 @@ MAX_STORY_BODY = (MAX_PHOTOS + 1) * MAX_ENCODED_SIZE + 1024 * 1024
 FORM_HEADER = 'X-Olyabob-Form'
 
 
+def apple_playlist(item_id):
+    match = re.fullmatch(r'([a-z]{2})/(pl\.[a-zA-Z0-9_-]{1,128})', item_id)
+    if not match:
+        return 404, {}
+    prefix = '/' + match[1] + '/playlist/'
+    path = prefix + match[2]
+    for attempt in range(2):
+        connection = HTTPSConnection('music.apple.com', timeout=3)
+        try:
+            connection.request('GET', path, headers={'Accept': 'text/html'})
+            with connection.getresponse() as response:
+                if attempt == 0 and response.status in (301, 302, 307, 308):
+                    target = urlsplit(response.getheader('Location', ''))
+                    if (target.netloc not in ('', 'music.apple.com') or target.scheme not in ('', 'https')
+                            or not re.fullmatch(prefix + r'[^/]+/' + re.escape(match[2]) + '/?', target.path)):
+                        return 502, {}
+                    path = target.path
+                    continue
+                if response.status != 200:
+                    return 404, {}
+                head = response.read(64 * 1024).decode('utf-8', 'replace')
+                title = re.search(r'<meta\s+name="apple:title"\s+content="([^"]+)"', head)
+                if not title:
+                    return 404, {}
+                return 200, {'id': item_id, 'title': html.unescape(title[1])}
+        except (OSError, HTTPException, ValueError):
+            return 502, {}
+        finally:
+            connection.close()
+
+
 def fetch_music(kind, item_id):
-    canonical_id = item_id.lstrip('0') or '0'
-    path = '/albums/' if kind == 'albums' else '/tracks/v2/tracks/'
+    if kind == 'apple':
+        return apple_playlist(item_id)
+    if kind == 'yandex':
+        owner, _, playlist_id = item_id.rpartition('/')
+        if re.fullmatch(r'[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,127}', owner) and re.fullmatch(r'[0-9]{1,18}', playlist_id):
+            path = f'/users/{owner}/playlists/{playlist_id}?richTracks=false'
+        elif re.fullmatch(r'(?:(?:lk|pl|ch)\.)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', item_id):
+            path = '/playlist/' + item_id + '?richTracks=false'
+        else:
+            return 404, {}
+    else:
+        canonical_id = item_id.lstrip('0') or '0'
+        path = ('/albums/' if kind == 'albums' else '/tracks/v2/tracks/') + canonical_id
     connection = HTTPSConnection('api.music.yandex.ru', timeout=4)
     try:
-        connection.request('GET', path + canonical_id,
-                           headers={'Accept': 'application/json'})
+        connection.request('GET', path, headers={'Accept': 'application/json'})
         with connection.getresponse() as response:
             if response.status in (400, 404, 410):
                 return 404, {}
             if response.status != 200:
                 return 502, {}
-            raw = response.read(256 * 1024 + 1)
-            if len(raw) > 256 * 1024:
+            limit = 2 * 1024 * 1024 if kind == 'yandex' else 256 * 1024
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
                 return 502, {}
             item = json.loads(raw)
     except (OSError, HTTPException, ValueError):
@@ -57,14 +101,27 @@ def fetch_music(kind, item_id):
     finally:
         connection.close()
 
-    if kind == 'albums' and isinstance(item, dict):
+    if kind in ('albums', 'yandex') and isinstance(item, dict):
         item = item.get('result')
-    if not isinstance(item, dict) or str(item.get('id')) != canonical_id:
+    if not isinstance(item, dict):
         return 502, {}
     title = item.get('title')
     if not isinstance(title, str) or not title.strip():
         return 502, {}
     title = title.strip()
+    if kind == 'yandex':
+        if item.get('visibility') != 'public':
+            return 404, {}
+        if owner:
+            user = item.get('owner')
+            name = user.get('login') if isinstance(user, dict) else None
+            if str(item.get('kind')) != playlist_id.lstrip('0') or owner not in (str(item.get('uid')), name):
+                return 404, {}
+        elif item.get('playlistUuid') != item_id:
+            return 404, {}
+        return 200, {'id': item_id, 'title': title}
+    if str(item.get('id')) != canonical_id:
+        return 502, {}
     version = item.get('version')
     if isinstance(version, str) and version.strip() and version.strip().casefold() not in title.casefold():
         title += ' (' + version.strip() + ')'
@@ -320,7 +377,7 @@ class AlbumHandler(BaseHTTPRequestHandler):
             else:
                 self.reply(200, *data, media=True)
             return
-        match = MUSIC_PATH.fullmatch(self.path)
+        match = MUSIC_PATH.fullmatch(self.path) or PLAYLIST_PATH.fullmatch(self.path)
         if not match:
             self.send_error(404)
             return
@@ -377,7 +434,7 @@ class AlbumHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         if self.local_request():
-            if self.path == STORIES_PATH or MUSIC_PATH.fullmatch(self.path):
+            if self.path == STORIES_PATH or MUSIC_PATH.fullmatch(self.path) or PLAYLIST_PATH.fullmatch(self.path):
                 self.reply(204, api=True)
             else:
                 self.send_error(404)

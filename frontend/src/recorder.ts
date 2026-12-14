@@ -64,7 +64,7 @@ export function recorder(onChange: () => void) {
 
   field.hidden = !supported
   path.setAttribute('d', emptyWave)
-  if (!supported) status.textContent = 'Запись недоступна в этом браузере. Можно добавить ссылку на песню или альбом.'
+  if (!supported) status.textContent = 'Запись недоступна в этом браузере. Можно добавить ссылку на музыку.'
 
   function update() {
     const active = capture?.recorder
@@ -204,8 +204,8 @@ export function recorder(onChange: () => void) {
       release(session)
       capture = undefined
       status.textContent = error instanceof DOMException && error.name === 'NotAllowedError'
-        ? 'Разреши доступ к микрофону в настройках браузера или добавь ссылку на песню или альбом.'
-        : 'Не удалось включить микрофон. Попробуй ещё раз или добавь ссылку на песню или альбом.'
+        ? 'Разреши доступ к микрофону в настройках браузера или добавь ссылку на музыку.'
+        : 'Не удалось включить микрофон. Попробуй ещё раз или добавь ссылку на музыку.'
     }
     update()
   }

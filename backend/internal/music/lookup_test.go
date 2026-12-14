@@ -48,7 +48,36 @@ func TestLookup(t *testing.T) {
 		{"https://music.apple.com/us/album/42?i=oops", "", "", Track{}, ErrNotFound},
 		{"https://music.apple.com/us/album/42?i=", "", "", Track{}, ErrNotFound},
 		{"https://open.spotify.com/album/42", "", "", Track{}, ErrNotFound},
-		{"https://open.spotify.com/playlist/6OyOqMxm2E9OTschfVmYaG", "", "", Track{}, ErrNotFound},
+		{"https://open.spotify.com/intl-ru/embed/playlist/37i9dQZEVXbMDoHDwVN2tF/?si=test",
+			"https://open.spotify.com/oembed?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F37i9dQZEVXbMDoHDwVN2tF",
+			`{"title":"Top 50 - Global","author_name":"Spotify"}`, Track{Title: "Top 50 - Global"}, nil},
+		{"https://spotify.link/list", "https://open.spotify.com/oembed?url=https%3A%2F%2Fspotify.link%2Flist",
+			`{"title":"Top 50","iframe_url":"https://open.spotify.com/embed/playlist/37i9dQZEVXbMDoHDwVN2tF?utm_source=oembed"}`,
+			Track{Title: "Top 50", ResolvedURL: "https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF"}, nil},
+		{"https://music.yandex.ru/playlists/40ef289a-01b1-b139-af5a-f2ca1d22743a?utm_source=share",
+			"https://api.music.yandex.ru/playlist/40ef289a-01b1-b139-af5a-f2ca1d22743a?richTracks=false",
+			`{"result":{"playlistUuid":"40ef289a-01b1-b139-af5a-f2ca1d22743a","visibility":"public","title":" Громкие новинки: рок "}}`, Track{Title: "Громкие новинки: рок"}, nil},
+		{"https://music.yandex.ru/users/music-blog/playlists/2465/",
+			"https://api.music.yandex.ru/users/music-blog/playlists/2465?richTracks=false",
+			`{"result":{"kind":2465,"owner":{"login":"music-blog"},"title":"Новинки","visibility":"public"}}`, Track{Title: "Новинки"}, nil},
+		{"https://music.yandex.ru/users/42/playlists/1001",
+			"https://api.music.yandex.ru/users/42/playlists/1001?richTracks=false",
+			`{"result":{"kind":1001,"uid":42,"title":"Моё","visibility":"private"}}`, Track{}, ErrNotFound},
+		{"https://music.yandex.ru/users/example/playlists/1001",
+			"https://api.music.yandex.ru/users/example/playlists/1001?richTracks=false",
+			`{"result":{"kind":1001,"owner":{"login":"another"},"title":"Другое","visibility":"public"}}`, Track{}, ErrNotFound},
+		{"https://music.yandex.ru/playlists/lk.40ef289a-01b1-b139-af5a-f2ca1d22743a",
+			"https://api.music.yandex.ru/playlist/lk.40ef289a-01b1-b139-af5a-f2ca1d22743a?richTracks=false",
+			`{"result":{"playlistUuid":"other","visibility":"public","title":"Other"}}`, Track{}, ErrNotFound},
+		{"https://embed.music.apple.com/us/playlist/morning/pl.u-a23b?l=en",
+			"https://music.apple.com/us/playlist/pl.u-a23b",
+			`<meta name="apple:title" content="Morning &amp; Evening">`, Track{Title: "Morning & Evening"}, nil},
+		{"https://music.apple.com/us/playlist/pl.123", "https://music.apple.com/us/playlist/pl.123",
+			`<title>Apple Music</title>`, Track{}, ErrNotFound},
+		{"https://open.spotify.com/playlist/1234", "", "", Track{}, ErrNotFound},
+		{"https://music.apple.com/us/playlist/foo/42", "", "", Track{}, ErrNotFound},
+		{"https://music.yandex.ru/users/../playlists/123", "", "", Track{}, ErrNotFound},
+		{"https://music.yandex.ru/playlists/123", "", "", Track{}, ErrNotFound},
 		{"https://music.yandex.ru/album/0", "", "", Track{}, ErrNotFound},
 		{"https://music.yandex.ru/track/no", "", "", Track{}, ErrNotFound},
 	} {
@@ -60,6 +89,39 @@ func TestLookup(t *testing.T) {
 			track, err := Lookup(t.Context(), tt.link)
 			require.ErrorIs(t, err, tt.err)
 			require.Equal(t, tt.want, track)
+		})
+	}
+}
+
+func TestApplePlaylistRedirect(t *testing.T) {
+	t.Cleanup(func() { client.Transport = nil })
+	const link = "https://music.apple.com/us/playlist/pl.123"
+	const canonical = "https://music.apple.com/us/playlist/hits/pl.123"
+	for _, target := range []string{
+		canonical,
+		"https://example.com/us/playlist/hits/pl.123",
+		"http://music.apple.com/us/playlist/hits/pl.123",
+		"https://music.apple.com/us/playlist/hits/pl.456",
+		"https://music.apple.com/us/album/42",
+	} {
+		t.Run(target, func(t *testing.T) {
+			var calls []string
+			client.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+				calls = append(calls, req.URL.String())
+				if len(calls) == 1 {
+					return &http.Response{StatusCode: 301, Header: http.Header{"Location": {target}}, Body: http.NoBody}, nil
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`<meta name="apple:title" content="Hits">`))}, nil
+			})
+			got, err := Lookup(t.Context(), link)
+			if target != canonical {
+				require.Error(t, err)
+				require.Equal(t, []string{link}, calls)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{link, canonical}, calls)
+			require.Equal(t, Track{Title: "Hits"}, got)
 		})
 	}
 }

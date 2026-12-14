@@ -47,14 +47,19 @@ export function musicService(url: URL) {
 export function musicLabel(url: URL | null) {
   if (!url) return 'Песня'
   switch (url.hostname) {
-    case 'open.spotify.com':
-      if (/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?album\/[a-z0-9]{22}\/?$/i.test(url.pathname)) return 'Альбом'
+    case 'open.spotify.com': {
+      const match = url.pathname.match(/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(album|playlist)\/[a-z0-9]{22}\/?$/i)
+      if (match) return match[1].toLowerCase() === 'playlist' ? 'Плейлист' : 'Альбом'
       break
+    }
     case 'music.apple.com':
     case 'embed.music.apple.com':
+      if (/^\/[a-z]{2}\/playlist\/(?:[^/]+\/)?pl\.[a-zA-Z0-9_-]{1,128}\/?$/.test(url.pathname)) return 'Плейлист'
       if (/^\/[a-z]{2}\/album\/(?:[^/]+\/)?\d{1,18}\/?$/.test(url.pathname) && !url.searchParams.has('i')) return 'Альбом'
       break
     case 'music.yandex.ru':
+      if (/^\/(?:users\/[\w-][\w.-]{0,127}\/)?playlists\/(?:(?:lk|pl|ch)\.)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/?$/i.test(url.pathname) ||
+          /^\/users\/[\w-][\w.-]{0,127}\/playlists\/\d{1,18}\/?$/.test(url.pathname)) return 'Плейлист'
       if (/^\/album\/\d{1,18}\/?$/.test(url.pathname)) return 'Альбом'
   }
   return 'Песня'
@@ -331,11 +336,12 @@ export function showSong(song: Song) {
     status.textContent = 'Ссылка на музыку недоступна.'
     return
   }
-  const name = song.title || musicLabel(url)
-  const artist = song.artist || musicService(url)
+  const label = musicLabel(song.resolvedUrl ? songLink(song.resolvedUrl) : url)
+  const name = song.title || label
+  const subtitle = (label === 'Плейлист' ? song.title && label : song.artist) || musicService(url)
   byId('song-title').textContent = name
-  byId('song-artist').textContent = artist
-  songBadge.title = name + ' · ' + artist
+  byId('song-artist').textContent = subtitle
+  songBadge.title = name + ' · ' + subtitle
   songBadge.setAttribute('aria-label', songBadge.title + '. Открыть в новой вкладке')
   songBadge.href = url.href
   songBadge.hidden = false

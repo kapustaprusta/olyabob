@@ -1,4 +1,4 @@
-// Package music retrieves labels for tracks and albums from fixed provider
+// Package music retrieves labels for tracks, albums and playlists from fixed provider
 // endpoints. Never request the user-supplied URL directly.
 package music
 
@@ -22,7 +22,7 @@ var (
 	yandexAlbum = regexp.MustCompile(`^/album/([0-9]{1,18})/?$`)
 	applePath   = regexp.MustCompile(`^/([a-z]{2})/(song|album)/(?:[^/]+/)?([0-9]{1,18})/?$`)
 	appleID     = regexp.MustCompile(`^[0-9]{1,18}$`)
-	spotifyPath = regexp.MustCompile(`(?i)^/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?(?:embed/)?(track|album)/([a-z0-9]{22})/?$`)
+	spotifyPath = regexp.MustCompile(`(?i)^/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?(?:embed/)?(track|album|playlist)/([a-z0-9]{22})/?$`)
 	shortPath   = regexp.MustCompile(`^/[a-zA-Z0-9_-]+/?$`)
 )
 
@@ -38,7 +38,7 @@ var client = &http.Client{
 }
 
 type reference struct {
-	host, kind, id, country string
+	host, kind, id, country, owner string
 }
 
 // Parse only known paths, independently of whether metadata can be loaded.
@@ -51,13 +51,18 @@ func parse(link string) reference {
 	switch r.host {
 	case "music.yandex.ru":
 		if m := yandexPath.FindStringSubmatch(u.Path); m != nil {
-			r.kind, r.id = "track", m[1]
+			r.kind, r.id = "track", strings.TrimLeft(m[1], "0")
 		} else if m := yandexAlbum.FindStringSubmatch(u.Path); m != nil {
-			r.kind, r.id = "album", m[1]
+			r.kind, r.id = "album", strings.TrimLeft(m[1], "0")
+		} else if m := yandexPlaylistPath.FindStringSubmatch(u.Path); m != nil {
+			r.kind, r.id = "playlist", strings.ToLower(m[1])
+		} else if m := yandexUserPlaylist.FindStringSubmatch(u.Path); m != nil {
+			r.kind, r.owner, r.id = "playlist", m[1], strings.TrimLeft(m[2], "0")
 		}
-		r.id = strings.TrimLeft(r.id, "0")
 	case "music.apple.com", "embed.music.apple.com":
-		if m := applePath.FindStringSubmatch(u.Path); m != nil {
+		if m := applePlaylistPath.FindStringSubmatch(u.Path); m != nil {
+			r.country, r.kind, r.id = m[1], "playlist", m[2]
+		} else if m := applePath.FindStringSubmatch(u.Path); m != nil {
 			r.country, r.kind, r.id = m[1], m[2], m[3]
 			if query := u.Query(); r.kind == "album" && query.Has("i") {
 				r.kind, r.id = "song", query.Get("i")
@@ -81,7 +86,16 @@ func parse(link string) reference {
 	return r
 }
 
-func IsAlbum(link string) bool { return parse(link).kind == "album" }
+func Label(link string) string {
+	switch parse(link).kind {
+	case "album":
+		return "Альбом"
+	case "playlist":
+		return "Плейлист"
+	default:
+		return "Песня"
+	}
+}
 
 func Lookup(ctx context.Context, link string) (Track, error) {
 	r := parse(link)
@@ -89,9 +103,17 @@ func Lookup(ctx context.Context, link string) (Track, error) {
 	var err error
 	switch r.host {
 	case "music.yandex.ru":
-		t, err = yandex(ctx, r.id, r.kind == "album")
+		if r.kind == "playlist" {
+			t, err = yandexPlaylist(ctx, r)
+		} else {
+			t, err = yandex(ctx, r.id, r.kind == "album")
+		}
 	case "music.apple.com", "embed.music.apple.com":
-		t, err = apple(ctx, r.country, r.kind, r.id)
+		if r.kind == "playlist" {
+			t, err = applePlaylist(ctx, r)
+		} else {
+			t, err = apple(ctx, r.country, r.kind, r.id)
+		}
 	case "open.spotify.com", "spotify.link":
 		t, err = spotify(ctx, r)
 	default:
@@ -184,15 +206,20 @@ func spotify(ctx context.Context, r reference) (Track, error) {
 	}
 	t := Track{Title: data.Title, Artist: data.Artist}
 	if r.host == "spotify.link" {
-		// The short URL alone cannot tell an album from a song after saving.
+		// Preserve the type of the link when the story is reopened.
 		// Rebuild the resolved URL from validated fields, never load the supplied iframe URL.
 		r = parse(data.Iframe)
 		if r.host != "open.spotify.com" {
 			return t, nil
 		}
-		if r.kind == "album" {
-			t.ResolvedURL = "https://open.spotify.com/album/" + r.id
+		if r.kind == "album" || r.kind == "playlist" {
+			t.ResolvedURL = "https://open.spotify.com/" + r.kind + "/" + r.id
 		}
+	}
+	if r.kind == "playlist" {
+		// A curator is not an artist. The UI displays the playlist label instead.
+		t.Artist = ""
+		return t, nil
 	}
 	if strings.TrimSpace(t.Artist) == "" && strings.TrimSpace(t.Title) != "" {
 		t.Artist = spotifyArtist(ctx, r.kind, r.id)
@@ -249,28 +276,38 @@ func fetch(ctx context.Context, endpoint string, dest any) error {
 	return nil
 }
 
-func fetchBody(ctx context.Context, endpoint, accept string) ([]byte, error) {
+func openBody(ctx context.Context, c *http.Client, endpoint, accept string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, errUpstream
 	}
 	req.Header.Set("Accept", accept)
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, errUpstream
 	}
-	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return resp.Body, nil
+	}
+	resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusGone:
 		return nil, ErrNotFound
-	case http.StatusOK:
 	default:
 		return nil, errUpstream
 	}
+}
+
+func fetchBody(ctx context.Context, endpoint, accept string) ([]byte, error) {
+	body, err := openBody(ctx, client, endpoint, accept)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
 	const maxSize = 256 << 10
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
-	if err != nil || len(body) > maxSize {
+	data, err := io.ReadAll(io.LimitReader(body, maxSize+1))
+	if err != nil || len(data) > maxSize {
 		return nil, errUpstream
 	}
-	return body, nil
+	return data, nil
 }

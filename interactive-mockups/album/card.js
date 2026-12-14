@@ -18,7 +18,7 @@ function songUrl(audio) {
 
 function songLabel(audio) {
   const reference = songReference(songUrl(audio));
-  const name = audio.title?.trim() || audio.artist?.trim() || reference.service;
+  const name = audio.title?.trim() || musicSubtitle(reference, audio);
   return [musicLabel(reference), name].filter(Boolean).join(' · ');
 }
 
@@ -92,10 +92,10 @@ function showSong(audio) {
   }
   const reference = songReference(url);
   const name = audio.title?.trim() || musicLabel(reference);
-  const artist = audio.artist?.trim() || reference.service;
+  const subtitle = musicSubtitle(reference, audio);
   document.getElementById('song-title').textContent = name;
-  document.getElementById('song-artist').textContent = artist;
-  songBadge.title = name + ' · ' + artist;
+  document.getElementById('song-artist').textContent = subtitle;
+  songBadge.title = name + ' · ' + subtitle;
   songBadge.setAttribute('aria-label', songBadge.title + '. Открыть в новой вкладке');
   songBadge.href = url.href;
   songBadge.hidden = false;

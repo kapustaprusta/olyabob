@@ -55,7 +55,7 @@ let recordedSeconds = 0;
 let submission;
 
 if (!recordingSupported) {
-  recordStatus.textContent = 'Запись недоступна в этом браузере. Можно добавить ссылку на песню или альбом.';
+  recordStatus.textContent = 'Запись недоступна в этом браузере. Можно добавить ссылку на музыку.';
 }
 
 for (const field of [...requiredTextFields, song]) {
@@ -107,6 +107,14 @@ function lookupAppleSong(track, signal) {
 }
 
 async function loadSongMetadata(track, signal) {
+  if (track.playlist && track.service !== 'Spotify') {
+    const provider = track.service === 'Apple Music' ? 'apple' : 'yandex';
+    const endpoint = new URL('/api/playlists/' + provider + '/' + track.id, formOrigin);
+    const response = await fetch(endpoint, {signal, credentials: 'omit', referrerPolicy: 'no-referrer'});
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data?.id === track.id ? {title: data.title} : null;
+  }
   if (track.service === 'Apple Music') {
     const result = await lookupAppleSong(track, signal);
     if (track.album) {
@@ -133,24 +141,27 @@ async function loadSongMetadata(track, signal) {
     if (!response.ok) return null;
     const data = await response.json();
     const source = songUrl(data.iframe_url || '');
-    const resolved = source?.origin === 'https://open.spotify.com' && songReference(source).key;
+    const ref = source?.origin === 'https://open.spotify.com' && songReference(source);
+    const resolved = ref && ref.key;
     const short = track.key.startsWith('https://spotify.link/');
     if (short ? !resolved : source && resolved !== track.key) return null;
-    const metadata = {title: data.title, artist: songMetadata.get(resolved)?.artist || data.author_name};
-    if (short && songReference(source).album) metadata.url = resolved;
+    const metadata = {title: data.title};
+    if (!track.playlist && !ref?.playlist) metadata.artist = songMetadata.get(resolved)?.artist || data.author_name;
+    if (short && (ref.album || ref.playlist)) metadata.url = resolved;
     return metadata;
   }
   return null;
 }
 
 function labelSong(reference, metadata) {
+  if (metadata?.url) reference = songReference(new URL(metadata.url));
   const {service} = reference;
   const name = metadata?.title || musicLabel(reference);
-  const artist = metadata?.artist || service;
+  const subtitle = musicSubtitle(reference, metadata);
   byId('song-title').textContent = name;
-  byId('song-artist').textContent = artist;
-  let label = name + ' · ' + artist;
-  if (artist !== service) label += ' · ' + service;
+  byId('song-artist').textContent = subtitle;
+  let label = name + ' · ' + subtitle;
+  if (subtitle !== service) label += ' · ' + service;
   songBadge.title = label;
   songBadge.setAttribute('aria-label', label + '. Открыть в новой вкладке');
 }
@@ -586,8 +597,8 @@ async function startRecording() {
     if (capture !== session) return;
     capture = null;
     recordStatus.textContent = error.name === 'NotAllowedError'
-      ? 'Разреши доступ к микрофону в настройках браузера или добавь ссылку на песню или альбом.'
-      : 'Не удалось включить микрофон. Попробуй ещё раз или добавь ссылку на песню или альбом.';
+      ? 'Разреши доступ к микрофону в настройках браузера или добавь ссылку на музыку.'
+      : 'Не удалось включить микрофон. Попробуй ещё раз или добавь ссылку на музыку.';
   }
   updateAudio();
 }

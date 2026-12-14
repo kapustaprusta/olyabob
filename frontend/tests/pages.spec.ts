@@ -424,7 +424,7 @@ test('альбом в предпросмотре и отправке сохра�
     await route.fulfill({ status: 201, json: { id: submittedAlbum.get('id'), palette: 0 } })
   })
   await fill(page)
-  await page.getByLabel('Ссылка на песню или альбом').fill(url)
+  await page.getByLabel('Ссылка на песню, альбом или плейлист').fill(url)
   await page.locator('#preview-button').click()
   await expect(page.locator('#song-title')).toHaveText('DIVA')
   await expect(page.locator('#song-artist')).toHaveText('CREAM SODA')
@@ -434,6 +434,53 @@ test('альбом в предпросмотре и отправке сохра�
   expect(submittedAlbum!.get('song_url')).toBe(url)
   expect(submittedAlbum!.get('song_title')).toBe('DIVA')
   expect(submittedAlbum!.get('song_artist')).toBe('CREAM SODA')
+})
+
+test('предпросмотр плейлиста по короткой ссылке использует название и тип, отправка сохраняет ссылку на плейлист', async ({ page }) => {
+  const resolvedUrl = 'https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF'
+  await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Top 50', artist: '', resolvedUrl } }))
+  let body: FormData
+  await page.route('**/api/add/demo/stories', async route => {
+    body = await submitted(route)
+    await route.fulfill({ status: 201, json: { id: body.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.getByLabel('Ссылка на песню, альбом или плейлист').fill('https://spotify.link/example')
+  await page.locator('#preview-button').click()
+  await expect(page.locator('#song-title')).toHaveText('Top 50')
+  await expect(page.locator('#song-artist')).toHaveText('Плейлист')
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(body!.get('song_url')).toBe(resolvedUrl)
+  expect(body!.get('song_title')).toBe('Top 50')
+  expect(body!.has('song_artist')).toBe(false)
+})
+
+test('плейлисты в списке и карточке показывают название и тип даже при сохранённом имени автора', async ({ page }) => {
+  const links = [
+    { url: 'https://open.spotify.com/intl-ru/playlist/37i9dQZEVXbMDoHDwVN2tF?si=123', title: 'Top 50', artist: 'Spotify' },
+    { url: 'https://music.apple.com/us/playlist/hits/pl.f4d106fed2bd41149aaacabb233eb5eb', title: 'Hits' },
+    { url: 'https://embed.music.apple.com/ru/playlist/pl.u-r2yBDVqsRBdJDzb', title: 'Вечер' },
+    { url: 'https://music.yandex.ru/users/music-blog/playlists/2465/', title: 'Новинки' },
+    { url: 'https://music.yandex.ru/playlists/40ef289a-01b1-b139-af5a-f2ca1d22743a?utm_source=share', title: 'Рок' },
+    { url: 'https://music.yandex.ru/playlists/lk.40ef289a-01b1-b139-af5a-f2ca1d22743a', artist: 'Автор' },
+  ]
+  const stories = links.map((audio, palette) => ({
+    ...fields, id: String(palette), palette, photo: { url: '/photo', thumbnailUrl: '/thumb' }, audio: { kind: 'song', ...audio },
+  }))
+  await page.route('**/thumb', route => route.fulfill({ path: cake }))
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: stories }))
+  await page.goto('/album/olya#stories')
+  await expect(page.locator('#story-list .audio-label')).toHaveText([
+    'Плейлист · Top 50', 'Плейлист · Hits', 'Плейлист · Вечер',
+    'Плейлист · Новинки', 'Плейлист · Рок', 'Плейлист · Яндекс Музыка',
+  ])
+  for (const [index, item] of links.entries()) {
+    await page.goto('/album/olya#story/' + index)
+    await expect(page.locator('#song-title')).toHaveText(item.title || 'Плейлист')
+    await expect(page.locator('#song-artist')).toHaveText(item.title ? 'Плейлист' : 'Яндекс Музыка')
+    await expect(page.locator('#song-badge')).toHaveAttribute('href', item.url)
+  }
 })
 
 test('список и карточка различают альбомы и отдельные песни даже без названия', async ({ page }) => {
@@ -500,17 +547,17 @@ test('песня и смена палитры между предпросмот�
   expect(attempts[1].has('voice')).toBe(false)
 })
 
-test('при отказе в доступе к микрофону форма предлагает добавить ссылку на песню или альбом', async ({ page }) => {
+test('при отказе в доступе к микрофону форма предлагает добавить ссылку на музыку', async ({ page }) => {
   await page.context().grantPermissions([])
   await page.goto('/add/demo')
   await page.locator('#choose-voice').click()
   await page.getByRole('button', { name: 'Начать запись' }).click()
   const hint = page.locator('#record-status')
-  await expect(hint).toHaveText('Разреши доступ к микрофону в настройках браузера или добавь ссылку на песню или альбом.')
+  await expect(hint).toHaveText('Разреши доступ к микрофону в настройках браузера или добавь ссылку на музыку.')
   await expect(hint).toHaveCSS('color', 'rgb(180, 35, 74)')
   await page.locator('#choose-song').click()
   await expect(hint).toBeHidden()
-  await expect(page.getByLabel('Ссылка на песню или альбом')).toBeVisible()
+  await expect(page.getByLabel('Ссылка на песню, альбом или плейлист')).toBeVisible()
 })
 
 test('запись голоса, прослушивание и отправка', async ({ page }) => {

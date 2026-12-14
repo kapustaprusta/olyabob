@@ -36,8 +36,8 @@ function storyRow(story: AlbumStory) {
     label.textContent = 'Голосовушка · ' + durationLabel(audio.duration)
   } else if (audio?.kind === 'song') {
     const url = songLink(audio.url)
-    const name = audio.title || audio.artist || (url && musicService(url))
     const type = musicLabel(url)
+    const name = audio.title || (type !== 'Плейлист' && audio.artist) || (url && musicService(url))
     label.textContent = name ? type + ' · ' + name : type
   }
   return row
