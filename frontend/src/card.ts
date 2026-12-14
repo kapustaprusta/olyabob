@@ -64,8 +64,11 @@ const frame = byId('viewer-frame')
 // Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
 const thumbnails = new Map<string, HTMLImageElement>()
 const thumbnailLimit = 20
-// Keep decoded originals for the lifetime of the album page, across story changes.
+// Keep loaded originals for the lifetime of the album page, across story changes.
 const originals = new Map<string, HTMLImageElement>()
+const queuedOriginals = new Set<string>()
+const backgroundLoads = new Map<string, HTMLImageElement>()
+const backgroundLimit = 2
 const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
 let pendingPhoto: { original?: HTMLImageElement } | undefined
 let photos: Photo[] = []
@@ -109,6 +112,43 @@ export function preloadNeighbors({ photos }: Story) {
   if (photos.length > 2) thumbnailFor(photos[photos.length - 1], 'low')
 }
 
+function startQueuedOriginal(url: string, priority: 'high' | 'low') {
+  queuedOriginals.delete(url)
+  const image = loadImage(url, priority)
+  backgroundLoads.set(url, image)
+  const finish = () => {
+    image.onload = image.onerror = null
+    backgroundLoads.delete(url)
+    loadQueuedOriginals()
+  }
+  // Let the browser defer decoding offscreen photos until they are needed.
+  image.onerror = finish
+  image.onload = () => {
+    image.hidden = false
+    originals.set(url, image)
+    finish()
+  }
+}
+
+function loadQueuedOriginals() {
+  if (connection?.saveData) return
+  for (const url of queuedOriginals) {
+    if (backgroundLoads.size >= backgroundLimit) break
+    startQueuedOriginal(url, 'low')
+  }
+}
+
+export function preloadOriginals(stories: Story[]) {
+  if (connection?.saveData) return
+  for (const story of stories) {
+    for (const { url } of story.photos?.length ? story.photos : [story.photo]) {
+      if (!originals.has(url) && !backgroundLoads.has(url)) queuedOriginals.add(url)
+    }
+  }
+  // Start after the list thumbnails have been requested.
+  if (queuedOriginals.size) requestAnimationFrame(loadQueuedOriginals)
+}
+
 // Keep the first visible aspect ratio for this slide, including thumbnail rounding.
 function sizeViewer(image: HTMLImageElement) {
   viewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight))
@@ -127,7 +167,7 @@ function displayPhoto(image: HTMLImageElement) {
 }
 
 function cancelPhoto() {
-  // Only the original belongs to this request. A thumbnail may be reused by the card.
+  // Only cancel a download started by the viewer. Shared downloads keep running.
   pendingPhoto?.original?.removeAttribute('src')
   pendingPhoto = undefined
   counter.removeAttribute('aria-busy')
@@ -147,9 +187,13 @@ async function showPhoto(position: number) {
   const keep = viewer.open && visibleIndex === index && !byId('cover-photo').hidden
   const busy = viewer.open ? frame : counter
   busy.setAttribute('aria-busy', 'true')
-  const request = { original: viewer.open ? loadImage(photo.url, 'high') : undefined }
+  // Jump the queue on tap, but let the album finish the download even if the viewer closes.
+  if (viewer.open && queuedOriginals.has(photo.url)) startQueuedOriginal(photo.url, 'high')
+  const shared = viewer.open ? backgroundLoads.get(photo.url) : undefined
+  if (shared) shared.fetchPriority = 'high'
+  const request = { original: viewer.open && !shared ? loadImage(photo.url, 'high') : undefined }
   pendingPhoto = request
-  const next = request.original ?? thumbnailFor(photo)
+  const next = shared ?? request.original ?? thumbnailFor(photo)
   const thumb = viewer.open && !keep ? thumbnailFor(photo) : undefined
   // The preview may finish after the original, or after the user has moved on.
   const preview = thumb?.decode().then(() => {

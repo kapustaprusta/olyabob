@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Response } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +56,12 @@ test('две формы открыты вместе, в альбоме оста�
   await page.locator('#add-story').click()
   await expect(page.locator('#confirmation')).toBeVisible()
 
+  // A full-size response may arrive as soon as the list opens.
+  const originals = new Map<string, Response>()
+  album.on('response', response => {
+    const url = new URL(response.url())
+    if (!url.search && /\/photo(-\d+)?$/.test(url.pathname)) originals.set(url.pathname, response)
+  })
   await open.click()
   const row = album.getByRole('link').filter({ hasText: name })
   await expect(row.locator('.print')).toHaveCSS('background-color', after)
@@ -68,11 +74,11 @@ test('две формы открыты вместе, в альбоме оста�
     await expect(image).toHaveAttribute('src', /\?size=thumb$/)
     expect(await image.evaluate((img: HTMLImageElement) => Math.max(img.naturalWidth, img.naturalHeight))).toBeLessThanOrEqual(480)
     const displayed = new URL((await image.getAttribute('src'))!, baseURL)
-    const original = album.waitForResponse(displayed.pathname)
     await image.click()
-    const response = await original
     await expect(album.locator('#viewer-frame img')).toHaveAttribute('src', displayed.pathname)
-    expect((await response.body()).equals(readFileSync(path))).toBe(true)
+    const response = originals.get(displayed.pathname)
+    expect(response).toBeDefined()
+    expect((await response!.body()).equals(readFileSync(path))).toBe(true)
     await album.keyboard.press('Escape')
     await expect(album.locator('#photo-viewer')).toBeHidden()
   }

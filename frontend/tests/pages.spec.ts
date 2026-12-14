@@ -550,6 +550,7 @@ test('индикаторы обложек исчезают независимо 
   let release!: (route: Route) => void
   const pending = new Promise<Route>(resolve => { release = resolve })
   await page.route('**/cover/slow', release)
+  await page.route('**/full/cover/*', route => route.fulfill({ path: cake }))
   await page.goto('/album/olya#stories', { waitUntil: 'domcontentloaded' })
   const frames = page.locator('#story-list .print')
   const slow = frames.first()
@@ -563,7 +564,7 @@ test('индикаторы обложек исчезают независимо 
   await expect(page.locator('.print[aria-busy]')).toHaveCount(0)
 })
 
-test('список и карточка загружают только миниатюры, просмотр запрашивает лишь выбранный оригинал', async ({ page }) => {
+test('по прямой ссылке на историю оригиналы загружаются только при увеличении выбранных фото', async ({ page }) => {
   // Even an older response with displayUrl must not trigger intermediate-size downloads.
   const photos = [1, 2, 3].map(i => ({
     url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i,
@@ -578,11 +579,8 @@ test('список и карточка загружают только мини�
     return route.fulfill({ path: path.endsWith('/2') ? train : cake })
   })
 
-  await page.goto('/album/olya#stories')
-  const row = page.locator('#story-list a')
-  await expect(row.locator('img')).toHaveAttribute('src', '/small/1')
+  await page.goto('/album/olya#story/1')
   await expect.poll(() => [...requests].sort()).toEqual(['/small/1', '/small/2', '/small/3'])
-  await row.click()
   const cover = page.locator('#cover-photo')
   await expect(cover).toHaveAttribute('src', '/small/1')
   await expect(cover).toHaveCSS('object-fit', 'cover')
@@ -601,6 +599,84 @@ test('список и карточка загружают только мини�
   await page.locator('#photo-prev').click()
   await expect(cover).toHaveAttribute('src', '/small/3')
   expect(large()).toEqual(['/full/2', '/full/1'])
+})
+
+test('список загружает по два оригинала, просмотр подхватывает запрос и открывает фото вне очереди', async ({ page }) => {
+  const photos = [1, 2, 3, 4, 5].map(i => ({
+    url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i,
+  }))
+  const stories = [{ ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }]
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: stories }))
+  await page.route('**/small/*', route => route.fulfill({ path: cake }))
+  const requests: string[] = []
+  const pending = new Map<string, Route>()
+  await page.route(/\/(full|slide)\/\d$/, route => {
+    const path = new URL(route.request().url()).pathname
+    requests.push(path)
+    pending.set(path, route)
+  })
+  const requested = () => [...requests].sort()
+  const finish = (i: number) => pending.get('/full/' + i)!.fulfill({ path: train, headers: { 'Cache-Control': 'no-store' } })
+
+  await page.goto('/album/olya')
+  await expect(page.getByText('Погнали!')).toBeVisible()
+  expect(requests).toEqual([])
+  await page.getByText('Погнали!').click()
+  await expect.poll(requested).toEqual(['/full/1', '/full/2'])
+  const row = page.locator('#story-list a')
+  await expect(row.locator('img')).toHaveAttribute('src', '/small/1')
+  await row.click()
+  const image = page.locator('#cover-photo')
+  const frame = page.locator('#viewer-frame')
+  await expect(image).toHaveAttribute('src', '/small/1')
+  await image.click()
+  await expect(frame).toHaveAttribute('aria-busy', 'true')
+  await expect(image).toHaveAttribute('src', '/small/1')
+  expect(requested()).toEqual(['/full/1', '/full/2'])
+
+  // Both background requests are still pending. The selected slide can bypass the queue.
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(requested).toEqual(['/full/1', '/full/2', '/full/5'])
+  await expect(image).toHaveAttribute('src', '/small/5')
+  await page.keyboard.press('ArrowRight')
+  await expect(image).toHaveAttribute('src', '/small/1')
+  await expect(frame).toHaveAttribute('aria-busy', 'true')
+  expect(requested()).toEqual(['/full/1', '/full/2', '/full/5'])
+  // Even a slide opened out of order keeps loading after the viewer moves on.
+  await finish(5)
+  await finish(1)
+  await expect(image).toHaveAttribute('src', '/full/1')
+  await expect(frame).not.toHaveAttribute('aria-busy')
+  await expect.poll(requested).toEqual(['/full/1', '/full/2', '/full/3', '/full/5'])
+  await finish(2)
+  await expect.poll(requested).toEqual(photos.map(photo => photo.url))
+  await Promise.all([finish(3), finish(4)])
+
+  const loading = await frame.evaluateHandle(el => {
+    const events: string[] = []
+    new MutationObserver(() => events.push('busy')).observe(el, { attributeFilter: ['aria-busy'] })
+    return events
+  })
+  await page.keyboard.press('ArrowRight')
+  await expect(image).toHaveAttribute('src', '/full/2')
+  await expect(image).toHaveJSProperty('fetchPriority', 'low')
+  await page.keyboard.press('ArrowLeft')
+  await expect(image).toHaveAttribute('src', '/full/1')
+  await page.keyboard.press('ArrowLeft')
+  await expect(image).toHaveAttribute('src', '/full/5')
+  await expect(image).toHaveJSProperty('fetchPriority', 'high')
+  await page.keyboard.press('ArrowRight')
+  await expect(image).toHaveAttribute('src', '/full/1')
+  expect(await loading.jsonValue()).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(image).toHaveAttribute('src', '/small/1')
+  expect(requested()).toEqual(photos.map(photo => photo.url))
+
+  const added = { url: '/full/6', thumbnailUrl: '/small/6', displayUrl: '/slide/6' }
+  stories.push({ ...stories[0], id: '2', photo: added, photos: [added] })
+  await page.getByText('К историям').click()
+  await expect.poll(requested).toEqual([...photos, added].map(photo => photo.url))
+  await finish(6)
 })
 
 test('загруженные оригиналы повторно открываются без миниатюры и индикатора до перезагрузки альбома', async ({ page }) => {
@@ -679,7 +755,7 @@ test('загруженные оригиналы повторно открыва�
   expect(requests).toEqual(['/full/1', '/full/2', '/full/3', '/full/1'])
 })
 
-test('список готовит только соседние миниатюры видимых историй и учитывает экономию трафика', async ({ page }) => {
+test('список готовит оригиналы всех историй и соседние миниатюры видимых, учитывая экономию трафика', async ({ page }) => {
   const stories = Array.from({ length: 10 }, (_, i) => {
     const photos = [1, 2, 3, 4].map(n => ({
       url: `/full/${i}/${n}`, thumbnailUrl: `/small/${i}/${n}`,
@@ -690,12 +766,14 @@ test('список готовит только соседние миниатюр
   const requests: string[] = []
   await page.route(/\/(small|slide|full)\/\d+\/\d$/, route => {
     requests.push(new URL(route.request().url()).pathname)
-    return route.fulfill({ path: cake })
+    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40"/>' })
   })
   await page.goto('/album/olya#stories')
-  const extra = () => requests.filter(path => !path.endsWith('/1') || !path.startsWith('/small/'))
+  const originals = () => requests.filter(path => path.startsWith('/full/')).sort()
+  const extra = () => requests.filter(path => !path.startsWith('/full/') && !/^\/small\/\d+\/1$/.test(path))
   await expect.poll(extra).toContain('/small/0/2')
   await expect.poll(extra).toContain('/small/0/4')
+  await expect.poll(originals).toEqual(stories.flatMap(story => story.photos.map(photo => photo.url)).sort())
   expect(extra()).not.toContain('/small/9/2')
   await page.locator('#story-list li').last().scrollIntoViewIfNeeded()
   await expect.poll(extra).toContain('/small/9/2')
@@ -708,6 +786,11 @@ test('список готовит только соседние миниатюр
   await page.waitForLoadState('networkidle')
   expect(requests).toContain('/small/0/1')
   expect(extra()).toEqual([])
+  expect(originals()).toEqual([])
+  await page.locator('#story-list a').first().click()
+  await page.locator('#cover-photo').click()
+  await expect(page.locator('#viewer-frame img')).toHaveAttribute('src', '/full/0/1')
+  expect(originals()).toEqual(['/full/0/1'])
 })
 
 test('кнопки и клавиатура листают миниатюры без повторных запросов', async ({ page }) => {
@@ -720,6 +803,7 @@ test('кнопки и клавиатура листают миниатюры б�
     requested.push(path)
     return route.fulfill({ path: path === '/small/2' ? photo : cake })
   })
+  await page.route('**/full/*', route => route.fulfill({ path: route.request().url().endsWith('/2') ? photo : cake }))
   await page.goto('/album/olya#stories')
   const row = page.locator('#story-list a')
   await expect.poll(() => [...requested].sort()).toEqual(['/small/1', '/small/2', '/small/3'])
@@ -877,6 +961,7 @@ test('карусель листается с клавиатуры, свайпо�
   await page.goto('/album/olya#stories')
   const rows = page.locator('#story-list a')
   await expect(rows.first().locator('img')).toHaveAttribute('src', '/photo')
+  await expect.poll(() => originals).toBe(1)
   await rows.first().click()
   const cover = page.locator('#cover-photo')
   await expect(cover).toHaveAttribute('src', '/photo')
@@ -886,10 +971,10 @@ test('карусель листается с клавиатуры, свайпо�
   await page.getByRole('button', { name: 'Предыдущее фото' }).click()
   await expect(page.getByText('Открыть фото')).toBeVisible()
   await expect(cover).toHaveCSS('object-fit', 'contain')
-  expect(originals).toBe(0)
+  expect(originals).toBe(1)
   await page.locator('#photo-open').click()
   await expect(page.getByText('Фото недоступно')).toBeVisible()
-  expect(originals).toBe(1)
+  expect(originals).toBe(2)
   await page.keyboard.press('Escape')
   await page.keyboard.press('ArrowRight')
   await expect(cover).toBeVisible()

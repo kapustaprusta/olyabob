@@ -1,5 +1,5 @@
 import { byId, loadPage } from './main'
-import { enablePhotoViewer, musicService, preloadNeighbors, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
+import { enablePhotoViewer, musicService, preloadNeighbors, preloadOriginals, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
 import '../../interactive-mockups/album/collage.css'
@@ -93,6 +93,7 @@ function openAlbum() {
     })
     byId('empty').hidden = stories.length > 0
     list.hidden = !stories.length
+    if (currentPage === contents) preloadOriginals(stories)
   }
 
   function navigate() {
@@ -135,6 +136,7 @@ function openAlbum() {
     target.focus(focusOptions)
     window.scrollTo(0, restore?.top ?? 0)
     updateBackBar()
+    if (page === contents) preloadOriginals(stories)
     if (returning) {
       cancelLoad = loadPage('stories', (_, data) => updateStories(data as AlbumStory[]), { background: true })
     }
