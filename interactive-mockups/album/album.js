@@ -1,20 +1,23 @@
+const lizaPhoto = {url: '../friends-form/example-photo.jpg'};
+const cakePhoto = {url: 'assets/cake.jpg'};
+const trainPhoto = {url: 'assets/train.jpg'};
 const demoStories = [
   {
     id: 'liza', sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса',
     message: 'Ольчик, помнишь, мы пропустили последний автобус? Ты дала мне левый наушник, и мы устроили концерт на остановке. Ты пела за солиста, я — за синтезатор. С тех пор на первых нотах я слышу твой смех. С днём рождения, родная!',
-    photo: {url: '../friends-form/example-photo.jpg'},
+    photos: [lizaPhoto, trainPhoto, cakePhoto],
     audio: {kind: 'song', title: 'Heavy Wave', artist: 'Motorama', url: 'https://mmmotoramaaa.bandcamp.com/track/heavy-wave-2'},
   },
   {
     id: 'masha', sender: 'Маши', recipient: 'Ольчику', title: 'Торт на двоих', listTitle: 'Торт\nна двоих',
     message: 'Ольчик, на нашем первом торте крем поплыл раньше, чем мы зажгли свечку. Ты принесла две вилки и сказала, что тарелки только всё усложнят. На кухне до сих пор стоит та кривая формочка. Приезжай печь второй. С днём рождения!',
-    photo: {url: 'assets/cake.jpg'},
+    photo: cakePhoto,
     audio: {kind: 'voice', duration: 18, url: 'assets/masha.m4a'},
   },
   {
     id: 'kolya', sender: 'Коли', recipient: 'Ольчику', title: 'Первый поезд к морю',
     message: 'Ты разбудила меня за одну остановку до моря и сунула в руку тёплый персик. Я так и не узнал, где ты его купила в шесть утра. Ольчик, с днём рождения! Давай следующим летом снова поедем в этом вагоне, у самого окна.',
-    photo: {url: 'assets/train.jpg'},
+    photo: trainPhoto,
     audio: {kind: 'song', title: 'Alps', artist: 'Motorama', url: 'https://mmmotoramaaa.bandcamp.com/track/alps'},
   },
 ];
@@ -31,7 +34,7 @@ let listPosition;
 function storyRow(story, index) {
   const row = rowTemplate.content.firstElementChild.cloneNode(true);
   row.querySelector('a').href = '#story/' + story.id;
-  row.querySelector('img').src = story.photo.url;
+  row.querySelector('img').src = (story.photos?.[0] || story.photo).url;
   const sender = row.querySelector('.sender');
   sender.textContent = senderSignature(story.sender);
   sender.hidden = !sender.textContent;

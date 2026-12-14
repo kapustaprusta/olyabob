@@ -14,6 +14,10 @@ const message = byId('message');
 const requiredTextFields = [sender, recipient, title, message];
 const song = byId('song');
 const photoFile = byId('photo-file');
+const photoButton = byId('photo-button');
+const photoList = byId('photo-list');
+const photoStatus = byId('photo-status');
+const maxPhotos = 10;
 const fillExample = byId('fill-example');
 const previewButton = byId('preview-button');
 const recorderButton = byId('record');
@@ -42,7 +46,7 @@ let metadataRequest;
 const coverVoice = byId('cover-voice');
 const recordingSupported = typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof window.MediaRecorder === 'function';
 let audioKind = 'song';
-let photoUrl = '';
+let photoUrls = [];
 let voiceUrl = '';
 let capture = null;
 let recordedSeconds = 0;
@@ -192,7 +196,7 @@ async function showSong(url) {
 function updatePreviewButton() {
   const missingText = requiredTextFields.some(field => !field.value.trim());
   const invalidSong = audioKind === 'song' && song.value.trim() !== '' && !songUrl();
-  previewButton.disabled = missingText || !photoUrl || Boolean(capture) || invalidSong;
+  previewButton.disabled = missingText || !photoUrls.length || photoFile.disabled || Boolean(capture) || invalidSong;
 }
 
 function updateAudio() {
@@ -203,7 +207,7 @@ function updateAudio() {
   byId('choose-song').setAttribute('aria-pressed', String(music));
   byId('choose-voice').setAttribute('aria-pressed', String(!music));
   byId('choose-song').disabled = Boolean(active);
-  fillExample.disabled = Boolean(capture);
+  fillExample.disabled = Boolean(capture) || photoFile.disabled;
   voiceField.dataset.state = state;
   voiceField.hidden = !recordingSupported && !saved;
   recorderButton.setAttribute('aria-disabled', String(state === 'waiting' || active?.state === 'inactive'));
@@ -224,6 +228,7 @@ function updateAudio() {
 
 backToStory.onclick = () => {
   clearPreviewAudio();
+  showPhotos([]);
   show(story);
 };
 byId('choose-song').onclick = () => {
@@ -237,22 +242,66 @@ byId('choose-voice').onclick = () => {
   audioKind = 'voice';
   updateAudio();
 };
-byId('photo-button').onclick = () => photoFile.click();
-photoFile.onchange = () => {
-  const file = photoFile.files[0];
-  if (!file) return;
-  setPhoto(URL.createObjectURL(file));
+photoButton.onclick = () => photoFile.click();
+photoFile.onchange = async () => {
+  const files = Array.from(photoFile.files);
+  photoFile.value = '';
+  if (!files.length) return;
+  if (photoUrls.length + files.length > maxPhotos) {
+    photoStatus.textContent = 'К истории можно добавить до 10 фото.';
+    return;
+  }
+  if (files.some(file => !photoFile.accept.split(',').includes(file.type))) {
+    photoStatus.textContent = 'Выбери фото в формате JPEG, PNG, GIF или WebP.';
+    return;
+  }
+  if (files.some(file => file.size > 20 * 1024 * 1024)) {
+    photoStatus.textContent = 'Каждое фото должно быть не больше 20 МБ.';
+    return;
+  }
+  photoStatus.textContent = '';
+  photoButton.disabled = photoFile.disabled = fillExample.disabled = true;
   updatePreviewButton();
+  const urls = files.map(file => URL.createObjectURL(file));
+  try {
+    for (const url of urls) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+    }
+    setPhotos([...photoUrls, ...urls]);
+  } catch {
+    urls.forEach(url => URL.revokeObjectURL(url));
+    photoStatus.textContent = 'Не удалось открыть выбранные фото. Проверь файлы и попробуй ещё раз.';
+  } finally {
+    photoButton.disabled = photoFile.disabled = false;
+    fillExample.disabled = Boolean(capture);
+    updatePreviewButton();
+  }
 };
 
-function setPhoto(url) {
-  if (photoUrl.startsWith('blob:')) URL.revokeObjectURL(photoUrl);
-  photoUrl = url;
-  const thumbnail = new Image();
-  thumbnail.alt = 'Заменить фото';
-  thumbnail.src = photoUrl;
-  byId('photo-button').replaceChildren(thumbnail);
-  byId('cover-photo').src = photoUrl;
+function setPhotos(urls) {
+  photoUrls = urls;
+  photoStatus.textContent = '';
+  photoButton.hidden = urls.length === maxPhotos;
+  photoButton.textContent = urls.length ? 'Добавить ещё' : 'Добавить фото';
+  photoList.replaceChildren(...urls.map((url, index) => {
+    const item = document.createElement('li');
+    const thumbnail = new Image();
+    thumbnail.alt = 'Фото ' + (index + 1);
+    thumbnail.src = url;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', 'Удалить фото ' + (index + 1));
+    remove.onclick = () => {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      setPhotos(urls.filter((_, i) => i !== index));
+      (photoList.children[index]?.querySelector('button') || photoButton).focus();
+    };
+    item.append(thumbnail, remove);
+    return item;
+  }));
+  updatePreviewButton();
 }
 
 function formatTime(seconds) {
@@ -358,7 +407,7 @@ fillExample.onclick = () => {
   for (const field of requiredTextFields) {
     if (!field.value.trim()) field.value = field.dataset.example ?? field.placeholder;
   }
-  if (!photoUrl) setPhoto(fillExample.dataset.photo);
+  if (!photoUrls.length) setPhotos([fillExample.dataset.photo, fillExample.dataset.extraPhoto]);
   if (audioKind === 'song' && !song.value.trim()) song.value = song.placeholder;
   if (audioKind === 'voice' && !voiceUrl) {
     const levels = fillExample.dataset.voiceRms.split(' ').map(Number);
@@ -610,6 +659,7 @@ previewButton.onclick = () => {
   displayText('caption', [to, signature].filter(Boolean).join(' '));
   displayText('card-title', title.value.trim());
   displayText('card-message', message.value.trim());
+  showPhotos(photoUrls);
   show(preview);
   fitCaption();
   if (audioKind === 'song') {
@@ -624,6 +674,7 @@ previewButton.onclick = () => {
 };
 
 async function encodeMedia(source) {
+  if (location.protocol === 'file:' && source === '../album/assets/train.jpg') return {example: 'train'};
   if (location.protocol === 'file:' && ['example-photo.jpg', 'example-voice.m4a'].includes(source)) {
     return {example: true};
   }
@@ -648,7 +699,7 @@ function submissionForCurrentStory() {
   const audio = audioKind === 'song' ? song.value.trim() : voiceUrl;
   const draft = {
     sender: sender.value.trim(), recipient: recipient.value.trim(), title: title.value.trim(),
-    message: message.value.trim(), photo: photoUrl, audioKind: audio ? audioKind : null, audio,
+    message: message.value.trim(), photos: photoUrls, audioKind: audio ? audioKind : null, audio,
     duration: audioKind === 'voice' ? recordedSeconds : 0,
   };
   if (!submission || Object.keys(draft).some(key => draft[key] !== submission.draft[key])) {
@@ -666,7 +717,9 @@ async function encodeStory({id, draft}) {
   } else if (draft.audioKind === 'voice') {
     audio = {kind: 'voice', duration: draft.duration, ...await encodeMedia(draft.audio)};
   }
-  return JSON.stringify({id, sender, recipient, title, message, photo: await encodeMedia(draft.photo), audio});
+  const photos = await Promise.all(draft.photos.map(encodeMedia));
+  const attachments = photos.length === 1 ? {photo: photos[0]} : {photos};
+  return JSON.stringify({id, sender, recipient, title, message, ...attachments, audio});
 }
 
 addStory.onclick = async () => {
@@ -691,11 +744,17 @@ addStory.onclick = async () => {
     }
     if (!response.ok || (await response.json()).id !== current.id) throw new Error('Story not confirmed');
     const draft = current.draft;
-    byId('confirmation-photo').src = draft.photo;
+    byId('confirmation-photo').src = draft.photos[0];
     displayText('confirmation-title', draft.title);
     displayText('confirmation-sender', senderSignature(draft.sender));
     clearPreviewAudio();
     show(confirmation);
+    // Keep only the first image for the confirmation screen.
+    showPhotos([]);
+    setPhotos([]);
+    for (const url of draft.photos.slice(1)) {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    }
     submission = null;
   } catch {
     submitStatus.textContent = 'Не удалось добавить историю. Попробуй ещё раз.';

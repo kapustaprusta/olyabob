@@ -26,9 +26,13 @@ ALBUM = FORM.with_name('album.html')
 PAGES = {'/': FORM, '/album': ALBUM, '/album.html': ALBUM}
 TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
 STORIES_PATH = '/api/stories'
-MEDIA_PATH = re.compile(r'/api/stories/([0-9a-f-]{36})/(photo|voice)')
+MEDIA_PATH = re.compile(r'/api/stories/([0-9a-f-]{36})/(photo(?:-([2-9]|10))?|voice)')
 STORY_DB = Path.home() / 'Library' / 'Application Support' / 'olyabob' / 'stories.sqlite3'
-MAX_STORY_BODY = 64 * 1024 * 1024
+MAX_PHOTOS = 10
+MAX_FILE_SIZE = 20 * 1024 * 1024
+# JSON encodes the photos and optional recording as base64.
+MAX_ENCODED_SIZE = ((MAX_FILE_SIZE + 2) // 3) * 4
+MAX_STORY_BODY = (MAX_PHOTOS + 1) * MAX_ENCODED_SIZE + 1024 * 1024
 FORM_HEADER = 'X-Olyabob-Form'
 
 
@@ -71,12 +75,18 @@ def fetch_track(track_id):
     return 200, {'id': track_id, 'title': title, 'artist': ', '.join(names)}
 
 
+class AttachmentTooLarge(ValueError):
+    pass
+
+
 def attachment(value, media):
     if not isinstance(value, dict):
         raise ValueError('Missing attachment')
-    if value.get('example') is True:
+    if value.get('example') is True or (media == 'image' and value.get('example') == 'train'):
         if 'data' in value or 'type' in value:
             raise ValueError('Conflicting attachment sources')
+        if value['example'] == 'train':
+            return 'image/jpeg', (ALBUM.parent / 'album/assets/train.jpg').read_bytes()
         filename, mime = ('example-photo.jpg', 'image/jpeg') if media == 'image' else ('example-voice.m4a', 'audio/mp4')
         return mime, (FORM_ASSETS / filename).read_bytes()
 
@@ -90,7 +100,12 @@ def attachment(value, media):
     encoded = value.get('data')
     if not isinstance(encoded, str) or not encoded:
         raise ValueError('Empty attachment')
-    return mime, base64.b64decode(encoded, validate=True)
+    if len(encoded) > MAX_ENCODED_SIZE:
+        raise AttachmentTooLarge()
+    content = base64.b64decode(encoded, validate=True)
+    if len(content) > MAX_FILE_SIZE:
+        raise AttachmentTooLarge()
+    return mime, content
 
 
 def parse_story(data):
@@ -101,8 +116,16 @@ def parse_story(data):
     audio = data.get('audio')
     if not all(isinstance(value, str) and value.strip() for value in fields.values()):
         raise ValueError('Invalid story')
-    photo_type, photo = attachment(data.get('photo'), 'image')
-    fields['photo'] = {'type': photo_type}
+    if 'photo' in data and 'photos' in data:
+        raise ValueError('Conflicting photo fields')
+    images = data.get('photos', [data.get('photo')])
+    if not isinstance(images, list) or not 1 <= len(images) <= MAX_PHOTOS:
+        raise ValueError('Invalid photo count')
+    photos = [attachment(image, 'image') for image in images]
+    # Keep the original card and signature for single-photo retries.
+    fields['photo'] = {'type': photos[0][0]}
+    if len(photos) > 1:
+        fields['photos'] = [{'type': mime} for mime, _ in photos]
     voice = None
     if audio is None:
         fields['audio'] = None
@@ -134,12 +157,14 @@ def parse_story(data):
         fields['audio'] = {'kind': 'voice', 'type': voice_type, 'duration': float(duration)}
     else:
         raise ValueError('Invalid audio choice')
-    return story_id, json.dumps(fields, sort_keys=True, separators=(',', ':')), photo, voice
+    card = json.dumps(fields, sort_keys=True, separators=(',', ':'))
+    return story_id, card, [content for _, content in photos], voice
 
 
-def store_story(path, story_id, card, photo, voice):
+def store_story(path, story_id, card, photos, voice):
     fingerprint = hashlib.sha256(card.encode())
-    fingerprint.update(hashlib.sha256(photo).digest())
+    for photo in photos:
+        fingerprint.update(hashlib.sha256(photo).digest())
     if voice is not None:
         fingerprint.update(hashlib.sha256(voice).digest())
     signature = fingerprint.digest()
@@ -151,10 +176,16 @@ def store_story(path, story_id, card, photo, voice):
             id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             signature BLOB NOT NULL, card TEXT NOT NULL, photo BLOB NOT NULL, voice BLOB
         )''')
+        db.execute('''CREATE TABLE IF NOT EXISTS extra_photos (
+            story_id TEXT NOT NULL REFERENCES stories(id), number INTEGER NOT NULL,
+            photo BLOB NOT NULL, PRIMARY KEY (story_id, number)
+        )''')
         result = db.execute('''INSERT INTO stories (id, signature, card, photo, voice)
                                VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING''',
-                            (story_id, signature, card, photo, voice))
+                            (story_id, signature, card, photos[0], voice))
         if result.rowcount:
+            db.executemany('INSERT INTO extra_photos (story_id, number, photo) VALUES (?, ?, ?)',
+                           ((story_id, i, photo) for i, photo in enumerate(photos[1:], 2)))
             return 201
         previous, = db.execute('SELECT signature FROM stories WHERE id = ?', (story_id,)).fetchone()
         return 200 if previous == signature else 409
@@ -167,7 +198,16 @@ def read_stories(path, media):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stories'").fetchone():
             return None if media else []
         if media:
-            story_id, kind = media.groups()
+            story_id, kind, number = media.groups()
+            if number:
+                number = int(number)
+                row = db.execute('SELECT card FROM stories WHERE id = ?', (story_id,)).fetchone()
+                photos = json.loads(row[0]).get('photos', []) if row else []
+                if number > len(photos):
+                    return None
+                row = db.execute('SELECT photo FROM extra_photos WHERE story_id = ? AND number = ?',
+                                 (story_id, number)).fetchone()
+                return (row[0], photos[number - 1]['type']) if row else None
             column = 'photo' if kind == 'photo' else 'voice'
             row = db.execute(f'SELECT card, {column} FROM stories WHERE id = ?', (story_id,)).fetchone()
             if not row or row[1] is None:
@@ -179,7 +219,11 @@ def read_stories(path, media):
         for story_id, card in db.execute('SELECT id, card FROM stories ORDER BY created_at, rowid'):
             story = json.loads(card)
             story['id'] = story_id
-            story['photo']['url'] = f'{STORIES_PATH}/{story_id}/photo'
+            url = f'{STORIES_PATH}/{story_id}/photo'
+            story.setdefault('photos', [story['photo']])
+            for i, photo in enumerate(story['photos'], 1):
+                photo['url'] = url if i == 1 else f'{url}-{i}'
+            story['photo'] = story['photos'][0]
             if story['audio'] and story['audio']['kind'] == 'voice':
                 story['audio']['url'] = f'{STORIES_PATH}/{story_id}/voice'
             stories.append(story)
@@ -304,8 +348,13 @@ class AlbumHandler(BaseHTTPRequestHandler):
             body = self.rfile.read(length)
             if len(body) != length:
                 raise ValueError('Incomplete body')
-            story = parse_story(json.loads(body))
+            data = json.loads(body)
             del body
+            story = parse_story(data)
+            del data
+        except AttachmentTooLarge:
+            self.reply(413, b'{}', api=True)
+            return
         except (ValueError, OverflowError, RecursionError):
             self.reply(400, b'{}', api=True)
             return

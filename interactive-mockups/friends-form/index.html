@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Твоя история · Альбом Оли</title>
   <link rel="stylesheet" href="style.css">
+  <script defer src="carousel.js"></script>
   <script defer src="form.js"></script>
 </head>
 <body>
   <aside id="prototype-tools">
-    <button type="button" class="secondary" id="fill-example" data-photo="example-photo.jpg" data-voice="example-voice.m4a" data-voice-seconds="5.15219" data-voice-rms="0.22211 0.12065 0.08967 0.00861 0.00004 0.08146 0.17952 0.19060 0.17772 0.10586 0.16665 0.19195 0.15064 0.08090 0.00233 0.00008 0.17428 0.21503 0.11417 0.16179 0.06261 0.15934 0.11762 0.13649 0.14582 0.12939 0.11851 0.18404 0.10246 0.10759 0.10783 0.00027 0.09383 0.15776 0.21513 0.17956 0.11579 0.11373 0.15937 0.06480">Заполнить примером</button>
+    <button type="button" class="secondary" id="fill-example" data-photo="example-photo.jpg" data-extra-photo="../album/assets/train.jpg" data-voice="example-voice.m4a" data-voice-seconds="5.15219" data-voice-rms="0.22211 0.12065 0.08967 0.00861 0.00004 0.08146 0.17952 0.19060 0.17772 0.10586 0.16665 0.19195 0.15064 0.08090 0.00233 0.00008 0.17428 0.21503 0.11417 0.16179 0.06261 0.15934 0.11762 0.13649 0.14582 0.12939 0.11851 0.18404 0.10246 0.10759 0.10783 0.00027 0.09383 0.15776 0.21513 0.17956 0.11579 0.11373 0.15937 0.06480">Заполнить примером</button>
   </aside>
   <main>
     <section id="story" class="screen" aria-labelledby="story-heading">
@@ -19,9 +20,12 @@
         <label>Кому <span class="required" aria-hidden="true">*</span><input id="recipient" type="text" placeholder="Ольчику" autocomplete="off" required></label>
         <label>Название истории <span class="required" aria-hidden="true">*</span><input id="title" type="text" placeholder="До первого автобуса" required></label>
         <div>
-          <label for="photo-file">Фотография <span class="required" aria-hidden="true">*</span></label>
-          <button type="button" class="upload" id="photo-button" aria-description="Фотография обязательна">Добавить фото</button>
-          <input type="file" id="photo-file" accept="image/*" required hidden>
+          <label for="photo-file">Фотографии <span class="required" aria-hidden="true">*</span></label>
+          <p id="photo-hint">До 10 фото по 20 МБ. Первое появится в списке историй.</p>
+          <ul id="photo-list" aria-label="Выбранные фотографии"></ul>
+          <button type="button" class="upload" id="photo-button" aria-describedby="photo-hint photo-status" aria-description="Нужна хотя бы одна фотография">Добавить фото</button>
+          <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp,image/gif" required multiple hidden>
+          <p id="photo-status" role="alert"></p>
         </div>
         <div role="group" aria-labelledby="audio-heading">
           <span class="label" id="audio-heading">Аудио</span>
@@ -66,10 +70,16 @@
         <figure>
           <div class="cover-media">
             <svg class="cover-burst" viewBox="0 0 202 162" aria-hidden="true"><path fill="currentColor" d="M82 0L106 46L142 11L136 58L185 40L153 76L202 86L149 100L174 129L130 116L138 161L104 124L87 148L73 120L35 162L50 106L0 100L53 77L14 32L71 53Z"/></svg>
-            <img id="cover-photo" alt="Фото для карточки">
+            <img id="cover-photo" alt="Фото из истории" draggable="false">
+            <span class="photo-unavailable" hidden>Фото недоступно</span>
             <span class="star star-left" aria-hidden="true"></span>
             <span class="star star-small" aria-hidden="true"></span>
             <span class="star star-right" aria-hidden="true"></span>
+            <div id="photo-controls" role="group" aria-label="Фотографии истории" hidden>
+              <button type="button" id="photo-prev" aria-label="Предыдущее фото" aria-controls="cover-photo"></button>
+              <span id="photo-position" role="status"></span>
+              <button type="button" id="photo-next" aria-label="Следующее фото" aria-controls="cover-photo"></button>
+            </div>
             <a id="song-badge" class="cover-badge" target="_blank" rel="noopener noreferrer" hidden>
               <span class="song-arrow" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 18.5 18 6m-10 0h10v10"/></svg>

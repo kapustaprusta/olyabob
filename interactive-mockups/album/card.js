@@ -123,7 +123,7 @@ function renderCard(story, index) {
   card.dataset.tone = ['pink', 'yellow', 'blue'][index % 3];
   const signature = senderSignature(story.sender);
   const caption = [story.recipient?.trim(), signature].filter(Boolean).join(' ');
-  document.getElementById('cover-photo').src = story.photo.url;
+  showPhotos((story.photos || [story.photo]).map(photo => photo.url));
   for (const [id, text] of [['caption', caption], ['card-title', story.title], ['card-message', story.message]]) {
     const element = document.getElementById(id);
     element.textContent = text?.trim() || '';
