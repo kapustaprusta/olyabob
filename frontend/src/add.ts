@@ -1,12 +1,12 @@
 import { byId, closed, fileLimit, invalidLink, loadPage } from './main'
 import { musicService, renderCard, showSong, signature, songLink, stopCard, type Song, type Story } from './card'
 import { recorder } from './recorder'
-import { createDraft, type Draft } from './draft'
+import { createDraft, type Draft, type DraftPhoto } from './draft'
 import PhotoWorker from './photo.worker?worker&inline'
 import { applyPalette, isPalette } from './palettes'
 import './add.css'
 
-type Photo = { file: File, url: string, cancel?: () => void }
+type Photo = { source: DraftPhoto, url: string, cancel?: () => void }
 
 const editor = byId('story')
 const fields = editor.querySelector<HTMLElement>('.fields')!
@@ -50,7 +50,7 @@ function saveDraft() {
   return storage.save({
     sender: sender.value, recipient: recipient.value, title: title.value, message: message.value,
     song: song.value, music, voice: voice.recording, previous,
-    photos: photos.filter(photo => photo.url).map(photo => photo.file),
+    photos: photos.map(photo => photo.source),
   })
 }
 
@@ -101,7 +101,9 @@ photoButton.onclick = () => photoInput.click()
 photoInput.onchange = () => {
   const files = Array.from(photoInput.files ?? [])
   photoInput.value = ''
-  void selectPhotos(files)
+  void selectPhotos(files.map(file => ({
+    file, needsCompression: file.size > 1024 * 1024 && file.type !== 'image/gif',
+  })))
 }
 
 function movePhoto(from: number, to: number) {
@@ -203,8 +205,8 @@ function renderPhotos() {
 }
 
 function compressPhoto(photo: Photo) {
-  const { file } = photo
-  if (file.size <= 1024 * 1024 || file.type === 'image/gif' || !window.OffscreenCanvas) return file
+  const { file } = photo.source
+  if (!window.OffscreenCanvas) return file
   // A failed or stalled encoder must not prevent submitting the original.
   return new Promise<File>(resolve => {
     const worker = new PhotoWorker()
@@ -226,7 +228,7 @@ function compressPhoto(photo: Photo) {
   })
 }
 
-async function selectPhotos(files: File[], restoring = false) {
+async function selectPhotos(files: DraftPhoto[], restoring = false) {
   photoStatus.textContent = ''
   if (!files.length) return
   if (files.length + photos.length > photoLimit) {
@@ -234,15 +236,17 @@ async function selectPhotos(files: File[], restoring = false) {
     return
   }
   const accepted = photoInput.accept.split(',')
-  if (files.some(file => file.size > fileLimit)) {
+  if (files.some(({ file }) => file.size > fileLimit)) {
     photoStatus.textContent = 'Выбери фото до 20 МБ каждое.'
     return
   }
-  if (files.some(file => !accepted.includes(file.type))) {
+  if (files.some(({ file }) => !accepted.includes(file.type))) {
     photoStatus.textContent = 'Подойдут фотографии в формате JPEG, PNG, GIF или WebP.'
     return
   }
-  photos.push(...files.map(file => ({ file, url: '' })))
+  photos.push(...files.map(source => ({ source, url: '' })))
+  // Persist the whole selection before the first worker or image decode can stall.
+  if (!restoring) void saveDraft()
   renderPhotos()
   const running = decoding
   decoding = true
@@ -253,8 +257,8 @@ async function selectPhotos(files: File[], restoring = false) {
     while (true) {
       const photo = photos.find(item => !item.url)
       if (!photo) break
-      // Restored files must retain the exact bytes used for a previous submission.
-      const file = restoring ? photo.file : await compressPhoto(photo)
+      const { source } = photo
+      const file = source.needsCompression ? await compressPhoto(photo) : source.file
       if (!photos.includes(photo)) continue
       const url = URL.createObjectURL(file)
       try {
@@ -264,7 +268,7 @@ async function selectPhotos(files: File[], restoring = false) {
         await image.decode()
         const index = photos.indexOf(photo)
         if (index < 0) continue
-        photo.file = file
+        if (source.needsCompression) storage.finishPhoto(source, file)
         photo.url = url
         // Keep focus and any drag in progress on the other thumbnails.
         showThumbnail(photoList.children[index], image, index)
@@ -272,6 +276,7 @@ async function selectPhotos(files: File[], restoring = false) {
         const index = photos.indexOf(photo)
         if (index < 0) continue
         photos.splice(index, 1)
+        if (!restoring) void saveDraft()
         photoStatus.textContent = 'Не удалось прочитать фото. Проверь выбранные файлы.'
         renderPhotos()
         update()
@@ -279,10 +284,7 @@ async function selectPhotos(files: File[], restoring = false) {
         photo.cancel = undefined
         if (!photo.url) URL.revokeObjectURL(url)
       }
-      if (!restoring) {
-        const saving = saveDraft()
-        if (photos.every(item => item.url)) await saving
-      }
+      if (photos.every(item => item.url)) await storage.flush()
     }
   } finally {
     decoding = false
@@ -327,7 +329,7 @@ async function digest(file: Blob) {
 async function fingerprint(draft: Story) {
   const audio = draft.audio
   const images = []
-  for (const photo of photos) images.push(await digest(photo.file))
+  for (const photo of photos) images.push(await digest(photo.source.file))
   // Preserve the fingerprint of pending submissions from the single-photo form.
   return JSON.stringify([
     draft.sender, draft.recipient, draft.title, draft.message, images.length === 1 ? images[0] : images,
@@ -421,7 +423,7 @@ async function submission(draft: Story) {
   body.set('id', id)
   body.set('palette', String(draft.palette))
   for (const key of ['sender', 'recipient', 'title', 'message'] as const) body.set(key, draft[key])
-  for (const photo of photos) body.append('photo', photo.file)
+  for (const photo of photos) body.append('photo', photo.source.file)
   if (audio?.kind === 'song') {
     body.set('song_url', audio.resolvedUrl || audio.url)
     if (audio.title) body.set('song_title', audio.title)
@@ -548,9 +550,13 @@ loadPage('add', async base => {
       if (saved.voice) voice.restore(saved.voice)
       selectSong(saved.music)
       await selectPhotos(saved.photos, true)
-      restored = saved.partial || saved.photos.length !== photos.length
-        ? 'Часть черновика восстановлена. Проверь фотографии и голосовое перед отправкой.'
-        : 'Черновик восстановлен на этом устройстве.'
+      if (saved.photoCount !== photos.length) {
+        restored = `Часть черновика восстановлена. Сохранилось ${photos.length} из ${saved.photoCount} фото. Добавь недостающие снимки и проверь голосовое.`
+      } else {
+        restored = saved.partial
+          ? 'Часть черновика восстановлена. Проверь фотографии и голосовое перед отправкой.'
+          : 'Черновик восстановлен на этом устройстве.'
+      }
     }
   } catch {
     restored = 'Не удалось полностью восстановить черновик. Проверь поля и вложения.'

@@ -22,6 +22,7 @@
 #preview article, #preview figure { margin: 0 }
 #preview figure { position: relative; container-type: inline-size }
 .cover-media { position: relative; isolation: isolate; width: 100%; aspect-ratio: 390 / 420 }
+.cover-media[aria-busy]::after { --ring-size: 24px; inset: 0; margin: auto }
 .cover-media::before {
   content: "";
   position: absolute;

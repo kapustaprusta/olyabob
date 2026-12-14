@@ -111,6 +111,69 @@ test('после потери ответа черновик сохраняет �
   await expect(page.locator('#photo-list img')).toHaveCount(0)
 })
 
+test('закрытие вкладки во время подготовки сохраняет очередь и порядок, сжатие продолжается при открытии', async ({ page, context }) => {
+  await fill(page)
+  await page.evaluate(() => {
+    HTMLImageElement.prototype.decode = () => new Promise<void>(() => {})
+  })
+  const large = Buffer.concat([cake, Buffer.alloc(1024 * 1024)])
+  const files = Array.from({ length: 9 }, (_, i) => ({
+    name: `photo-${i}.jpg`, mimeType: 'image/jpeg', buffer: i === 1 ? large : cake,
+  }))
+  await page.locator('#photo-file').setInputFiles(files)
+  await expect(page.locator('#photo-list [aria-busy]')).toHaveCount(9)
+  await expect(page.locator('#preview-button')).toBeDisabled()
+  await page.locator('#photo-list img').press('ArrowRight')
+  // Wait for storage, keeping the very first decode blocked.
+  await expect.poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open('olyabob-media', 1)
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const count = db.transaction('files').objectStore('files').count()
+      count.onerror = () => reject(count.error)
+      count.onsuccess = () => resolve(count.result)
+      db.close()
+    }
+  }))).toBe(10)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
+  await page.close()
+
+  const reopened = await context.newPage()
+  await reopened.goto('/add/demo')
+  await expect(reopened.locator('#draft-status')).toContainText('Черновик восстановлен')
+  await expect(reopened.locator('#photo-list img')).toHaveCount(10)
+  await expect(reopened.locator('#preview-button')).toBeEnabled()
+  await reopened.reload()
+  let uploaded: File[] = []
+  await reopened.route(posts, async route => {
+    const body = await submission(route)
+    uploaded = body.getAll('photo') as File[]
+    await route.fulfill({ json: { id: body.get('id') } })
+  })
+  await reopened.locator('#preview-button').click()
+  await reopened.locator('#add-story').click()
+  await expect(reopened.locator('#confirmation')).toBeVisible()
+  expect(uploaded.map(file => file.name)).toEqual([files[0].name, 'photo.jpg', ...files.slice(1).map(file => file.name)])
+  expect(uploaded[2].size).toBeLessThan(large.length)
+})
+
+test('если вкладка закрыта до записи файла, форма предупреждает о неполном наборе фото', async ({ page, context }) => {
+  await fill(page)
+  await page.evaluate(() => {
+    File.prototype.arrayBuffer = () => new Promise<ArrayBuffer>(() => {})
+    HTMLImageElement.prototype.decode = () => new Promise<void>(() => {})
+  })
+  await page.locator('#photo-file').setInputFiles({ name: 'cake.jpg', mimeType: 'image/jpeg', buffer: cake })
+  await expect(page.locator('#photo-list [aria-busy]')).toHaveCount(1)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false)
+  await page.close()
+  const reopened = await context.newPage()
+  await reopened.goto('/add/demo')
+  await expect(reopened.locator('#photo-list img')).toHaveCount(1)
+  await expect(reopened.locator('#draft-status')).toContainText('Сохранилось 1 из 2 фото')
+})
+
 test('черновик со старым одиночным фото можно дополнить и удалить первое фото', async ({ page }) => {
   await page.goto('/add/demo')
   await expect(page.locator('#story')).toBeVisible()

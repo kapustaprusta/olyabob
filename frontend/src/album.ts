@@ -12,8 +12,9 @@ const detail = byId('detail')
 const list = byId('story-list')
 const template = byId<HTMLTemplateElement>('story-row')
 
-function loadPhoto(frame: HTMLElement, url: string) {
-  const image = frame.querySelector('img')!
+function loadPhoto(image: HTMLImageElement, url: string) {
+  const frame = image.parentElement!
+  image.hidden = false
   frame.setAttribute('aria-busy', 'true')
   image.onload = image.onerror = () => {
     image.hidden = !image.naturalWidth
@@ -27,7 +28,7 @@ function storyRow(story: AlbumStory) {
   applyPalette(row, story.palette)
   row.querySelector('a')!.href = '#story/' + story.id
   const photo = story.photos?.[0] ?? story.photo
-  loadPhoto(row.querySelector<HTMLElement>('.print')!, thumbnailUrl(photo))
+  loadPhoto(row.querySelector('img')!, thumbnailUrl(photo))
   row.querySelector('.sender')!.textContent = signature(story.sender)
   row.querySelector('.title')!.textContent = story.title
   const label = row.querySelector('.audio-label')!
@@ -74,6 +75,10 @@ function openAlbum() {
   function updateStories(next: AlbumStory[]) {
     // Stories are appended in submission order. Keep the existing links and photos in place.
     if (!contents.hidden && stories.every((story, i) => story.id === next[i]?.id)) {
+      // A new story can appear before its thumbnail is ready. Retry failures once per refresh.
+      for (const image of list.querySelectorAll<HTMLImageElement>('.story-photo[hidden]')) {
+        loadPhoto(image, image.src)
+      }
       list.append(...next.slice(stories.length).map(storyRow))
     } else {
       const active = document.activeElement

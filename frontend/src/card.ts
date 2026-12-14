@@ -148,6 +148,8 @@ function startQueuedOriginal(url: string, priority: 'high' | 'low') {
   image.onload = () => {
     image.hidden = false
     originals.set(url, image)
+    // The thumbnail can fail before the background download finishes.
+    if (!viewer.open && !pendingPhoto && !missing.hidden && photos[index]?.url === url) displayPhoto(image)
     finish()
   }
 }
@@ -192,6 +194,7 @@ function cancelPhoto() {
   // Only cancel a download started by the viewer. Shared downloads keep running.
   pendingPhoto?.original?.removeAttribute('src')
   pendingPhoto = undefined
+  media.removeAttribute('aria-busy')
   counter.removeAttribute('aria-busy')
   frame.removeAttribute('aria-busy')
 }
@@ -207,7 +210,7 @@ async function showPhoto(position: number) {
   }
 
   const keep = viewer.open && visibleIndex === index && !byId('cover-photo').hidden
-  const busy = viewer.open ? frame : counter
+  const busy = viewer.open ? frame : controls.hidden ? media : counter
   busy.setAttribute('aria-busy', 'true')
   // Jump the queue on tap, but let the album finish the download even if the viewer closes.
   if (viewer.open && queuedOriginals.has(photo.url)) startQueuedOriginal(photo.url, 'high')
@@ -235,7 +238,8 @@ async function showPhoto(position: number) {
   pendingPhoto = undefined
   busy.removeAttribute('aria-busy')
   if (request.original && !next.hidden) originals.set(photo.url, next)
-  if (!next.hidden || (!keep && byId('cover-photo') !== thumb)) displayPhoto(next)
+  if (!viewer.open && next.hidden) displayPhoto(originals.get(photo.url) ?? next)
+  else if (!next.hidden || (!keep && byId('cover-photo') !== thumb)) displayPhoto(next)
 }
 
 byId('photo-prev').onclick = () => showPhoto(index - 1)
@@ -283,12 +287,13 @@ function closeViewer() {
 }
 
 export function enablePhotoViewer() {
+  const viewerState = 'photo-viewer'
   missing.textContent = 'Открыть фото'
   opener.append(photoTemplate, missing)
   opener.hidden = false
-  opener.onclick = event => {
+  function openViewer() {
+    if (viewer.open || opener.disabled || !photos.length) return
     const photo = byId<HTMLImageElement>('cover-photo')
-    if (event.detail && swiped) return
     opener.focus({ preventScroll: true })
     if (!photo.hidden) sizeViewer(photo)
     // Only clone a thumbnail for the blurred backdrop. Cloning an original can fetch it again.
@@ -303,6 +308,20 @@ export function enablePhotoViewer() {
     viewer.showModal()
     showPhoto(visibleIndex)
   }
+
+  // Keep the story URL and its current slide while Back dismisses the viewer.
+  opener.onclick = event => {
+    if (event.detail && swiped) return
+    history.pushState(viewerState, '')
+    openViewer()
+  }
+  window.addEventListener('popstate', event => {
+    if (event.state === viewerState) openViewer()
+    else closeViewer()
+  })
+  // Reload starts on the card. Return to its existing history entry.
+  if (history.state === viewerState) history.back()
+
   // Pointer capture can send a click on the photo to the dialog. Only dismiss a tap on the backdrop.
   let backdropPress: PointerEvent | undefined
   viewer.addEventListener('pointerdown', event => {
@@ -312,11 +331,11 @@ export function enablePhotoViewer() {
     if (!backdropPress || event.target !== viewer) return
     const { clientX, clientY } = event
     if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return
-    if (document.elementFromPoint(clientX, clientY) === viewer) closeViewer()
+    if (document.elementFromPoint(clientX, clientY) === viewer) history.back()
   }
   viewer.oncancel = event => {
     event.preventDefault()
-    closeViewer()
+    history.back()
   }
 }
 

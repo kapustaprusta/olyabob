@@ -48,9 +48,9 @@ button { cursor: pointer; font-family: inherit }
 .back { align-self: flex-start; padding: 6px 0; border: 0; background: none; font-size: 15px; color: inherit }
 #loading { padding: 28px 24px; font: 400 17px/25px "Golos Text", Arial, sans-serif }
 /* Keep the ring hidden on fast loads, including the first paint of a list row. */
-:where(.print, #photo-position)::before, #viewer-frame::after { opacity: 0 }
+:where(.print, #photo-position)::before, :where(.cover-media, #viewer-frame)::after { opacity: 0 }
 :where(.print, #photo-position)[aria-busy]::before,
-#viewer-frame[aria-busy]::after {
+:where(.cover-media, #viewer-frame)[aria-busy]::after {
   content: "";
   position: absolute;
   pointer-events: none;
@@ -67,7 +67,7 @@ button { cursor: pointer; font-family: inherit }
 }
 @media (prefers-reduced-motion: reduce) {
   :where(.print, #photo-position)[aria-busy]::before,
-  #viewer-frame[aria-busy]::after {
+  :where(.cover-media, #viewer-frame)[aria-busy]::after {
     animation-duration: 0s;
     animation-iteration-count: 1;
     animation-fill-mode: forwards;

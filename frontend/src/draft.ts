@@ -1,4 +1,5 @@
 export type DraftVoice = { file: Blob, duration: number, wave?: string, editorWave?: string }
+export type DraftPhoto = { file: File, needsCompression: boolean }
 export type Draft = {
   sender: string
   recipient: string
@@ -6,12 +7,12 @@ export type Draft = {
   message: string
   song: string
   music: boolean
-  photos: File[]
+  photos: DraftPhoto[]
   voice?: DraftVoice
   previous?: { id: string, content: string, title?: string, artist?: string, resolvedUrl?: string }
 }
 
-type Media = { version: string, bytes: ArrayBuffer, type: string, name?: string }
+type Media = { version: string, bytes: ArrayBuffer, type: string, name?: string, needsCompression?: boolean }
 type StoredPhoto = { version: string, legacy?: boolean }
 type StoredVoice = Omit<DraftVoice, 'file'> & { version: string }
 const storeName = 'files'
@@ -47,7 +48,7 @@ async function bounded<T>(task: Promise<T>) {
 export function createDraft(key: string, onError: () => void) {
   const localKey = 'olyabob:' + key
   const photoKey = (photo: StoredPhoto) => photo.legacy ? [key, 'photo'] : [key, 'photo', photo.version]
-  const refs = new WeakMap<File, StoredPhoto>()
+  const refs = new WeakMap<DraftPhoto, StoredPhoto>()
   const voiceKey = [key, 'voice']
   let db: IDBDatabase | undefined
   let disabled = false
@@ -81,7 +82,7 @@ export function createDraft(key: string, onError: () => void) {
     return { images: images.map(request => request.result), sound: sound.result }
   }
 
-  async function load(): Promise<(Draft & { partial: boolean }) | undefined> {
+  async function load(): Promise<(Draft & { partial: boolean, photoCount: number }) | undefined> {
     try {
       snapshot = localStorage.getItem(localKey)
       if (snapshot) {
@@ -94,8 +95,9 @@ export function createDraft(key: string, onError: () => void) {
       for (const [index, image] of images.entries()) {
         if (!last || !image || image.version !== photos[index].version) continue
         const file = new File([image.bytes], image.name!, { type: image.type })
-        refs.set(file, photos[index])
-        last.photos.push(file)
+        const photo = { file, needsCompression: !!image.needsCompression }
+        refs.set(photo, photos[index])
+        last.photos.push(photo)
       }
       if (last && audio && sound?.version === audio.version) {
         last.voice = { ...audio, file: new Blob([sound.bytes], { type: sound.type }) }
@@ -107,11 +109,11 @@ export function createDraft(key: string, onError: () => void) {
     }
     if (!last) return
     const partial = photos.length !== last.photos.length || !!(audio && !last.voice)
-    return { ...last, partial }
+    return { ...last, partial, photoCount: photos.length }
   }
 
   // Safari can reject File and Blob in IndexedDB. Convert one attachment at a time.
-  async function writeFile(id: string[], file?: Blob, version?: string) {
+  async function writeFile(id: string[], file?: Blob, version?: string, needsCompression?: boolean) {
     if (disabled) return
     const bytes = await file?.arrayBuffer()
     if (!db || disabled || localStorage.getItem(localKey) !== snapshot) return
@@ -119,13 +121,31 @@ export function createDraft(key: string, onError: () => void) {
     if (id !== voiceKey && version && !photos.some(photo => photo.version === version)) return
     const tx = db.transaction(storeName, 'readwrite')
     const files = tx.objectStore(storeName)
-    if (file) files.put({ version, bytes, type: file.type, name: file instanceof File ? file.name : undefined }, id)
+    if (file) files.put({ version, bytes, type: file.type, name: file instanceof File ? file.name : undefined, needsCompression }, id)
     else files.delete(id)
     await finished(tx)
   }
 
-  function enqueue(id: string[], file?: Blob, version?: string) {
-    pending = pending.then(() => bounded(writeFile(id, file, version))).catch(unavailable)
+  function warnBeforeUnload(event: BeforeUnloadEvent) {
+    event.preventDefault()
+    event.returnValue = true
+  }
+
+  function enqueue(id: string[], file?: Blob, version?: string, needsCompression?: boolean) {
+    if (file) window.addEventListener('beforeunload', warnBeforeUnload)
+    const saving = pending.then(() => bounded(writeFile(id, file, version, needsCompression))).catch(unavailable)
+    pending = saving
+    void saving.then(() => {
+      if (pending === saving) window.removeEventListener('beforeunload', warnBeforeUnload)
+    })
+  }
+
+  // Replace bytes and the compression flag together, without rewriting a partially restored draft.
+  function finishPhoto(photo: DraftPhoto, file: File) {
+    photo.file = file
+    photo.needsCompression = false
+    const ref = refs.get(photo)
+    if (ref) enqueue(photoKey(ref), file, ref.version)
   }
 
   // Write small fields synchronously so even an immediate reload keeps the last keystroke.
@@ -136,9 +156,9 @@ export function createDraft(key: string, onError: () => void) {
       const { photos: images, voice, ...fields } = draft
       // Stable file keys let us remove a photo without rewriting all subsequent ones.
       const before = photos
-      photos = images.map(file => {
-        const ref = refs.get(file) ?? { version: crypto.randomUUID() }
-        refs.set(file, ref)
+      photos = images.map(image => {
+        const ref = refs.get(image) ?? { version: crypto.randomUUID() }
+        refs.set(image, ref)
         return ref
       })
       const newVoice = voice?.file !== last?.voice?.file
@@ -153,7 +173,7 @@ export function createDraft(key: string, onError: () => void) {
         if (!photos.includes(photo)) enqueue(photoKey(photo))
       }
       for (const [i, photo] of photos.entries()) {
-        if (!before.includes(photo)) enqueue(photoKey(photo), images[i], photo.version)
+        if (!before.includes(photo)) enqueue(photoKey(photo), images[i].file, photo.version, images[i].needsCompression)
       }
       if (newVoice) enqueue(voiceKey, voice?.file, audio?.version)
     } catch {
@@ -184,5 +204,5 @@ export function createDraft(key: string, onError: () => void) {
     }
   }
 
-  return { load, save, clear }
+  return { load, save, clear, finishPhoto, flush: () => pending }
 }
