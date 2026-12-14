@@ -307,6 +307,7 @@ async function lookup(track: Song, signal: AbortSignal) {
     if (signal.aborted || typeof result.title !== 'string' || !result.title.trim()) return
     track.title = result.title.trim()
     if (typeof result.artist === 'string') track.artist = result.artist.trim()
+    if (link.hostname === 'spotify.link' && typeof result.resolvedUrl === 'string') track.resolvedUrl = result.resolvedUrl
     showSong(track)
   } catch { /* The original song link remains usable when metadata is unavailable. */ }
 }
@@ -368,6 +369,7 @@ async function openPreview() {
     if (retry && audio?.kind === 'song') {
       audio.title = retry.title
       audio.artist = retry.artist
+      audio.resolvedUrl = retry.resolvedUrl
     }
     if (history.state !== previewState) history.pushState(previewState, '')
     submitStatus.textContent = ''
@@ -411,7 +413,7 @@ async function submission(draft: Story) {
   const content = await fingerprint(draft)
   if (previous?.content !== content) {
     const track = audio?.kind === 'song' ? audio : undefined
-    previous = { content, id: crypto.randomUUID(), title: track?.title, artist: track?.artist }
+    previous = { content, id: crypto.randomUUID(), title: track?.title, artist: track?.artist, resolvedUrl: track?.resolvedUrl }
   }
 
   const id = previous.id
@@ -421,7 +423,7 @@ async function submission(draft: Story) {
   for (const key of ['sender', 'recipient', 'title', 'message'] as const) body.set(key, draft[key])
   for (const photo of photos) body.append('photo', photo.file)
   if (audio?.kind === 'song') {
-    body.set('song_url', audio.url)
+    body.set('song_url', audio.resolvedUrl || audio.url)
     if (audio.title) body.set('song_title', audio.title)
     if (audio.artist) body.set('song_artist', audio.artist)
   } else if (audio?.kind === 'voice') {
@@ -432,7 +434,7 @@ async function submission(draft: Story) {
 }
 
 const submissionErrors: Record<number, string> = {
-  400: 'Не удалось добавить историю. Проверь поля и ссылку на песню.',
+  400: 'Не удалось добавить историю. Проверь поля и ссылку на музыку.',
   404: invalidLink,
   409: 'Эта история уже была отправлена с другими данными. Проверь поздравление.',
   410: closed,

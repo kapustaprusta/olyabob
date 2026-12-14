@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -180,6 +181,23 @@ func TestAnotherStory(t *testing.T) {
 	b.answer(t, 11, message{Text: "/cancel"}, message{Text: anotherButton})
 	require.Empty(t, b.drafts)
 	require.Equal(t, invite, tg.replies[len(tg.replies)-1])
+}
+
+func TestMusicReviewLabel(t *testing.T) {
+	b, tg := testBot(t, nil)
+	d := &draft{step: review, fields: url.Values{}}
+	for link, label := range map[string]string{
+		"https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG?si=test": "Альбом",
+		"https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79":         "Песня",
+		"https://music.apple.com/us/album/alps/42":                      "Альбом",
+		"https://music.apple.com/us/album/alps/42?i=1":                  "Песня",
+		"https://music.yandex.ru/album/42":                              "Альбом",
+		"https://music.yandex.ru/album/42/track/1":                      "Песня",
+	} {
+		d.fields.Set("song_url", link)
+		require.NoError(t, b.prompt(t.Context(), 11, d))
+		require.Contains(t, tg.replies[len(tg.replies)-1], label+" · "+link)
+	}
 }
 
 func TestReviewAndRetry(t *testing.T) {

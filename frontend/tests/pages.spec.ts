@@ -412,6 +412,59 @@ test('в истории от одной до десяти фотографий',
   await expect(page.locator('#photo-button')).toBeVisible()
 })
 
+test('альбом в предпросмотре и отправке сохраняет название, исполнителя и ссылку', async ({ page }) => {
+  const url = 'https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG?si=test&utm_source=share'
+  await page.route('**/api/add/demo/song?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('url')).toBe(url)
+    return route.fulfill({ json: { title: 'DIVA', artist: 'CREAM SODA' } })
+  })
+  let submittedAlbum: FormData
+  await page.route('**/api/add/demo/stories', async route => {
+    submittedAlbum = await submitted(route)
+    await route.fulfill({ status: 201, json: { id: submittedAlbum.get('id'), palette: 0 } })
+  })
+  await fill(page)
+  await page.getByLabel('Ссылка на песню или альбом').fill(url)
+  await page.locator('#preview-button').click()
+  await expect(page.locator('#song-title')).toHaveText('DIVA')
+  await expect(page.locator('#song-artist')).toHaveText('CREAM SODA')
+  await expect(page.locator('#song-badge')).toHaveAttribute('href', url)
+  await page.locator('#add-story').click()
+  await expect(page.locator('#confirmation')).toBeVisible()
+  expect(submittedAlbum!.get('song_url')).toBe(url)
+  expect(submittedAlbum!.get('song_title')).toBe('DIVA')
+  expect(submittedAlbum!.get('song_artist')).toBe('CREAM SODA')
+})
+
+test('список и карточка различают альбомы и отдельные песни даже без названия', async ({ page }) => {
+  const links = [
+    { url: 'https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG?si=share', title: 'DIVA', artist: 'CREAM SODA' },
+    { url: 'https://open.spotify.com/intl-ru/embed/album/6OyOqMxm2E9OTschfVmYaG/' },
+    { url: 'https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79', title: 'Heavy Wave' },
+    { url: 'https://music.apple.com/us/album/alps/42?l=ru', title: 'Alps' },
+    { url: 'https://music.apple.com/us/album/alps/42?i=1', title: 'Northern Seaside' },
+    { url: 'https://music.yandex.ru/album/42' },
+    { url: 'https://music.yandex.ru/album/42/track/1' },
+  ]
+  const stories = links.map((audio, palette) => ({
+    ...fields, id: String(palette), palette, photo: { url: '/photo', thumbnailUrl: '/thumb' }, audio: { kind: 'song', ...audio },
+  }))
+  await page.route('**/thumb', route => route.fulfill({ path: cake }))
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: stories }))
+  await page.goto('/album/olya#stories')
+  await expect(page.locator('#story-list .audio-label')).toHaveText([
+    'Альбом · DIVA', 'Альбом · Spotify', 'Песня · Heavy Wave', 'Альбом · Alps',
+    'Песня · Northern Seaside', 'Альбом · Яндекс Музыка', 'Песня · Яндекс Музыка',
+  ])
+  await page.locator('#story-list a').first().click()
+  await expect(page.locator('#song-title')).toHaveText('DIVA')
+  await expect(page.locator('#song-artist')).toHaveText('CREAM SODA')
+  await expect(page.locator('#song-badge')).toHaveAttribute('href', links[0].url)
+  await page.goto('/album/olya#story/5')
+  await expect(page.locator('#song-title')).toHaveText('Альбом')
+  await expect(page.locator('#song-artist')).toHaveText('Яндекс Музыка')
+})
+
 test('песня и смена палитры между предпросмотром и отправкой', async ({ page }) => {
   const link = 'https://music.yandex.ru/track/1'
   await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Alps', artist: 'Motorama' } }))
@@ -447,17 +500,17 @@ test('песня и смена палитры между предпросмот�
   expect(attempts[1].has('voice')).toBe(false)
 })
 
-test('при отказе в доступе к микрофону форма предлагает добавить ссылку на песню', async ({ page }) => {
+test('при отказе в доступе к микрофону форма предлагает добавить ссылку на песню или альбом', async ({ page }) => {
   await page.context().grantPermissions([])
   await page.goto('/add/demo')
   await page.locator('#choose-voice').click()
   await page.getByRole('button', { name: 'Начать запись' }).click()
   const hint = page.locator('#record-status')
-  await expect(hint).toHaveText('Разреши доступ к микрофону в настройках браузера или добавь ссылку на песню.')
+  await expect(hint).toHaveText('Разреши доступ к микрофону в настройках браузера или добавь ссылку на песню или альбом.')
   await expect(hint).toHaveCSS('color', 'rgb(180, 35, 74)')
   await page.locator('#choose-song').click()
   await expect(hint).toBeHidden()
-  await expect(page.getByLabel('Ссылка на песню')).toBeVisible()
+  await expect(page.getByLabel('Ссылка на песню или альбом')).toBeVisible()
 })
 
 test('запись голоса, прослушивание и отправка', async ({ page }) => {

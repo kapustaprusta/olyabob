@@ -21,18 +21,35 @@ func TestLookup(t *testing.T) {
 		err                  error
 	}{
 		{"https://music.yandex.ru/album/2/track/042?from=link", "https://api.music.yandex.ru/tracks/v2/tracks/42",
-			`{"id":"42","title":"Alps","version":"Live","artists":[{"name":"Motorama"},{"name":" Оля "}]}`, Track{"Alps (Live)", "Motorama, Оля"}, nil},
+			`{"id":"42","title":"Alps","version":"Live","artists":[{"name":"Motorama"},{"name":" Оля "}]}`, Track{Title: "Alps (Live)", Artist: "Motorama, Оля"}, nil},
+		{"https://music.yandex.ru/album/042/?utm_source=share", "https://api.music.yandex.ru/albums/42",
+			`{"result":{"id":42,"title":"Calendar","version":"Calendar","artists":[{"name":" Motorama "}]}}`, Track{Title: "Calendar", Artist: "Motorama"}, nil},
+		{"https://music.yandex.ru/album/42", "https://api.music.yandex.ru/albums/42",
+			`{"result":{"id":17,"title":"Other"}}`, Track{}, ErrNotFound},
 		{"https://music.apple.com/us/album/track-title/2?i=42", "https://itunes.apple.com/lookup?country=us&entity=song&id=42",
-			`{"results":[{"kind":"song","trackId":42,"trackName":"Alps","artistName":"Motorama"}]}`, Track{"Alps", "Motorama"}, nil},
+			`{"results":[{"kind":"song","trackId":42,"trackName":"Alps","artistName":"Motorama"}]}`, Track{Title: "Alps", Artist: "Motorama"}, nil},
+		{"https://music.apple.com/us/album/42", "https://itunes.apple.com/lookup?country=us&entity=album&id=42",
+			`{"results":[{"wrapperType":"collection","collectionType":"Album","collectionId":42,"collectionName":"Alps","artistName":"Motorama"}]}`, Track{Title: "Alps", Artist: "Motorama"}, nil},
+		{"https://embed.music.apple.com/ru/album/alps/42?l=ru", "https://itunes.apple.com/lookup?country=ru&entity=album&id=42",
+			`{"results":[{"kind":"song","trackId":42,"trackName":"Other"},{"wrapperType":"collection","collectionType":"Album","collectionId":43,"collectionName":"Other"}]}`, Track{}, ErrNotFound},
 		{"https://open.spotify.com/intl-ru/track/7gsOiVgS9JO6V2wU7KqY79?si=test",
 			"https://open.spotify.com/oembed?url=https%3A%2F%2Fopen.spotify.com%2Ftrack%2F7gsOiVgS9JO6V2wU7KqY79",
-			`{"title":"Alps","author_name":"Motorama"}`, Track{"Alps", "Motorama"}, nil},
+			`{"title":"Alps","author_name":"Motorama"}`, Track{Title: "Alps", Artist: "Motorama"}, nil},
+		{"https://spotify.link/short?si=share", "https://open.spotify.com/oembed?url=https%3A%2F%2Fspotify.link%2Fshort",
+			`{"title":"DIVA","author_name":"CREAM SODA","iframe_url":"https://open.spotify.com/embed/album/6OyOqMxm2E9OTschfVmYaG?utm_source=oembed"}`,
+			Track{Title: "DIVA", Artist: "CREAM SODA", ResolvedURL: "https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG"}, nil},
+		{"https://spotify.link/untrusted", "https://open.spotify.com/oembed?url=https%3A%2F%2Fspotify.link%2Funtrusted",
+			`{"title":"DIVA","iframe_url":"https://example.com/embed/album/6OyOqMxm2E9OTschfVmYaG"}`, Track{Title: "DIVA"}, nil},
 		{"https://music.yandex.ru/track/42", "https://api.music.yandex.ru/tracks/v2/tracks/42",
 			`{"id":12,"title":"Other"}`, Track{}, ErrNotFound},
 		{"https://music.yandex.ru/track/42", "https://api.music.yandex.ru/tracks/v2/tracks/42",
 			"invalid", Track{}, errUpstream},
 		{"https://example.com/song", "", "", Track{}, ErrNotFound},
-		{"https://music.apple.com/us/album/42", "", "", Track{}, ErrNotFound},
+		{"https://music.apple.com/us/album/42?i=oops", "", "", Track{}, ErrNotFound},
+		{"https://music.apple.com/us/album/42?i=", "", "", Track{}, ErrNotFound},
+		{"https://open.spotify.com/album/42", "", "", Track{}, ErrNotFound},
+		{"https://open.spotify.com/playlist/6OyOqMxm2E9OTschfVmYaG", "", "", Track{}, ErrNotFound},
+		{"https://music.yandex.ru/album/0", "", "", Track{}, ErrNotFound},
 		{"https://music.yandex.ru/track/no", "", "", Track{}, ErrNotFound},
 	} {
 		t.Run(tt.link, func(t *testing.T) {
@@ -43,6 +60,40 @@ func TestLookup(t *testing.T) {
 			track, err := Lookup(t.Context(), tt.link)
 			require.ErrorIs(t, err, tt.err)
 			require.Equal(t, tt.want, track)
+		})
+	}
+}
+
+func TestSpotifyEmbedArtist(t *testing.T) {
+	t.Cleanup(func() { client.Transport = nil })
+	const album = "album/6OyOqMxm2E9OTschfVmYaG"
+	const track = "track/7gsOiVgS9JO6V2wU7KqY79"
+	for _, tt := range []struct {
+		path, canonical, title, entity, artist string
+	}{
+		{album + "?si=share", album, "DIVA", `{"uri":"spotify:album:6OyOqMxm2E9OTschfVmYaG","subtitle":"CREAM SODA"}`, "CREAM SODA"},
+		{track, track, "Heavy Wave", `{"uri":"spotify:track:7gsOiVgS9JO6V2wU7KqY79","artists":[{"name":"Motorama"},{"name":" Оля "}]}`, "Motorama, Оля"},
+		{"intl-ru/embed/" + album + "/", album, "DIVA", `{"uri":"spotify:album:other","subtitle":"Other"}`, ""},
+		{"embed/" + album, album, "DIVA", "invalid", ""},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			var calls []string
+			client.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+				require.Equal(t, "open.spotify.com", req.URL.Host)
+				calls = append(calls, req.URL.Path)
+				var body string
+				if req.URL.Path == "/oembed" {
+					require.Equal(t, "https://open.spotify.com/"+tt.canonical, req.URL.Query().Get("url"))
+					body = `{"title":"` + tt.title + `","iframe_url":"https://example.com/ignored"}`
+				} else {
+					body = `<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":` + tt.entity + `}}}}}</script>`
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			got, err := Lookup(t.Context(), "https://open.spotify.com/"+tt.path)
+			require.NoError(t, err)
+			require.Equal(t, []string{"/oembed", "/embed/" + tt.canonical}, calls)
+			require.Equal(t, Track{Title: tt.title, Artist: tt.artist}, got)
 		})
 	}
 }

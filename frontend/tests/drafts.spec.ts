@@ -65,9 +65,10 @@ test('новая история начинается с пустой формы 
   expect(stories[1].getAll('photo')).toHaveLength(1)
 })
 
-test('после потери ответа черновик сохраняет все фото, поля, песню и UUID до успешной отправки', async ({ page }) => {
+test('после потери ответа черновик сохраняет все фото, поля, ссылку на альбом и UUID до успешной отправки', async ({ page }) => {
   const attempts: FormData[] = []
-  await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'Alps' } }), { times: 1 })
+  const resolvedUrl = 'https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG'
+  await page.route('**/api/add/demo/song?*', route => route.fulfill({ json: { title: 'DIVA', artist: 'CREAM SODA', resolvedUrl } }), { times: 1 })
   await page.route(posts, async route => {
     const body = await submission(route)
     attempts.push(body)
@@ -77,7 +78,7 @@ test('после потери ответа черновик сохраняет �
   await fill(page)
   await page.locator('#photo-file').setInputFiles({ name: 'cake.jpg', mimeType: 'image/jpeg', buffer: cake })
   await expect(page.locator('#preview-button')).toBeEnabled()
-  const url = 'https://music.yandex.ru/track/1'
+  const url = 'https://spotify.link/short'
   await page.locator('#song').fill(url)
   await page.reload()
   await expect(page.locator('#song')).toHaveValue(url)
@@ -100,7 +101,10 @@ test('после потери ответа черновик сохраняет �
   await expect(page.locator('#confirmation')).toBeVisible()
   expect(attempts[1].get('id')).toEqual(attempts[0].get('id'))
   expect(attempts[1].getAll('photo').map(file => (file as File).name)).toEqual(['photo.jpg', 'cake.jpg'])
-  expect(attempts[1].get('song_title')).toBe('Alps')
+  expect(attempts[0].get('song_url')).toBe(resolvedUrl)
+  expect(attempts[1].get('song_url')).toBe(resolvedUrl)
+  expect(attempts[1].get('song_title')).toBe('DIVA')
+  expect(attempts[1].get('song_artist')).toBe('CREAM SODA')
   await page.reload()
   await expect(page.locator('#story')).toBeVisible()
   await expect(page.locator('#message')).toHaveValue('')
