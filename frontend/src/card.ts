@@ -60,19 +60,22 @@ let photos: { url: string }[] = []
 let index = 0
 let swipe: PointerEvent | undefined
 
+function fitPhoto() {
+  const failed = photo.complete && !photo.naturalWidth
+  photo.hidden = failed
+  missing.hidden = !failed
+  photo.classList.toggle('is-portrait', photo.complete && photo.naturalHeight > photo.naturalWidth)
+}
+
 function showPhoto(position: number) {
   index = (position + photos.length) % photos.length
-  missing.hidden = true
-  photo.hidden = false
   photo.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
   photo.src = photos[index].url
+  fitPhoto()
   byId('photo-position').textContent = `${index + 1} / ${photos.length}`
 }
 
-photo.onerror = () => {
-  photo.hidden = true
-  missing.hidden = false
-}
+photo.onload = photo.onerror = fitPhoto
 byId('photo-prev').onclick = () => showPhoto(index - 1)
 byId('photo-next').onclick = () => showPhoto(index + 1)
 

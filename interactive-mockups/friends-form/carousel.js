@@ -9,18 +9,21 @@ function photoCarousel() {
   let index = 0;
   let swipe;
 
+  function fitPhoto() {
+    const failed = image.complete && !image.naturalWidth;
+    image.hidden = failed;
+    unavailable.hidden = !failed;
+    image.classList.toggle('is-portrait', image.complete && image.naturalHeight > image.naturalWidth);
+  }
+
   function showPhoto(next) {
     index = (next + photos.length) % photos.length;
-    unavailable.hidden = true;
-    image.hidden = false;
-    image.src = photos[index];
     image.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
+    image.src = photos[index];
+    fitPhoto();
     position.textContent = (index + 1) + ' / ' + photos.length;
   }
-  image.onerror = () => {
-    image.hidden = true;
-    unavailable.hidden = false;
-  };
+  image.onload = image.onerror = fitPhoto;
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
   document.getElementById('photo-next').onclick = () => showPhoto(index + 1);
   document.addEventListener('keydown', event => {

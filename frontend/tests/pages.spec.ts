@@ -198,9 +198,9 @@ test('можно выбрать несколько фото, удалить од
   expect(Buffer.from(await uploaded[1].arrayBuffer()).equals(readFileSync(cake))).toBe(true)
 })
 
-test('предпросмотр и история показывают весь кадр при смене пропорций фото', async ({ page }) => {
+test('в предпросмотре и истории только вертикальные фото заполняют рамку', async ({ page }) => {
   await page.goto('/add/demo')
-  const photos = await page.evaluate(() => [[3024, 1964], [900, 2000]].map(([width, height]) => {
+  const photos = await page.evaluate(() => [[3024, 1964], [900, 2000], [900, 900]].map(([width, height]) => {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -210,7 +210,7 @@ test('предпросмотр и история показывают весь �
     return { width, height, url: canvas.toDataURL() }
   }))
 
-  async function checkPhoto(index: number) {
+  async function checkPhoto(index: number, fit: 'cover' | 'contain') {
     const image = page.locator('#cover-photo')
     await expect(image).toBeVisible()
     const size = await image.evaluate(async (img: HTMLImageElement) => {
@@ -218,7 +218,9 @@ test('предпросмотр и история показывают весь �
       return [img.naturalWidth, img.naturalHeight]
     })
     expect(size).toEqual([photos[index].width, photos[index].height])
-    await expect(image).toHaveCSS('object-fit', 'contain')
+    await expect(image).toHaveCSS('object-fit', fit)
+    if (fit === 'cover') await expect(image).toHaveCSS('padding', '0px')
+    else await expect(image).not.toHaveCSS('padding-bottom', '0px')
   }
 
   for (const [key, value] of Object.entries(fields)) await page.locator('#' + key).fill(value)
@@ -226,21 +228,29 @@ test('предпросмотр и история показывают весь �
     name: i + '.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64'),
   })))
   await page.locator('#preview-button').click()
-  await checkPhoto(0)
+  await checkPhoto(0, 'contain')
   await page.locator('#photo-next').click()
-  await checkPhoto(1)
+  await checkPhoto(1, 'cover')
+  await page.locator('#photo-prev').click()
+  await checkPhoto(0, 'contain')
 
   const story = { ...fields, palette: 2, photo: photos[0], audio: { kind: 'song', url: 'https://example.com/song' } }
   await page.route('**/api/album/olya/stories', route => route.fulfill({
-    json: [{ ...story, id: '1', photos }, { ...story, id: '2' }],
+    json: [{ ...story, id: '1', photos }, { ...story, id: '2' }, { ...story, id: '3', photo: photos[1] }],
   }))
   await page.goto('/album/olya#story/1')
-  await checkPhoto(0)
+  await checkPhoto(0, 'contain')
   await page.locator('#photo-next').click()
-  await checkPhoto(1)
+  await checkPhoto(1, 'cover')
+  await page.locator('#photo-next').click()
+  await checkPhoto(2, 'contain')
+  await page.locator('#photo-prev').click()
+  await checkPhoto(1, 'cover')
   await page.goto('/album/olya#story/2')
   await expect(page.locator('#photo-controls')).toBeHidden()
-  await checkPhoto(0)
+  await checkPhoto(0, 'contain')
+  await page.goto('/album/olya#story/3')
+  await checkPhoto(1, 'cover')
 })
 
 test('в истории от одной до десяти фотографий', async ({ page }) => {
@@ -368,10 +378,13 @@ test('карусель листается с клавиатуры, свайпо�
   await expect(cover).toHaveAttribute('src', '/photo')
   await page.keyboard.press('ArrowLeft')
   await expect(cover).toHaveAttribute('src', '/cake')
+  await expect(cover).toHaveCSS('object-fit', 'cover')
   await page.getByRole('button', { name: 'Предыдущее фото' }).click()
   await expect(page.getByText('Фото недоступно')).toBeVisible()
+  await expect(cover).toHaveCSS('object-fit', 'contain')
   await page.keyboard.press('ArrowRight')
   await expect(cover).toBeVisible()
+  await expect(cover).toHaveCSS('object-fit', 'cover')
   await expect(page.getByText('Фото недоступно')).toBeHidden()
   const box = (await cover.boundingBox())!
   const y = box.y + box.height / 2

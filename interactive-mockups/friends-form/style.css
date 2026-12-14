@@ -172,7 +172,8 @@ audio { display: block; width: 100%; margin-top: 8px }
   transform: rotate(2deg);
   transform-origin: top left;
 }
-.cover-media:has(.cover-badge:not([hidden])) #cover-photo { padding-bottom: 9cqw }
+#cover-photo.is-portrait { object-fit: cover; padding: 0 }
+.cover-media:has(.cover-badge:not([hidden])) #cover-photo:not(.is-portrait) { padding-bottom: 9cqw }
 .star {
   position: absolute;
   background: #ffe46a;
