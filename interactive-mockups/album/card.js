@@ -57,7 +57,7 @@ function openPhotoViewer() {
   snapshot.removeAttribute('id');
   snapshot.alt = '';
   photoOpen.replaceChildren(snapshot);
-  photoViewer.append(photo, missingPhoto, photoControls);
+  document.getElementById('viewer-frame').append(photo, missingPhoto, photoControls);
   photoViewer.showModal();
 }
 

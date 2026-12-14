@@ -591,6 +591,7 @@ li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
 :root:has(#photo-viewer[open]) { overflow: hidden }
 #photo-viewer {
   position: fixed;
+  container-type: size;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -610,22 +611,22 @@ li:nth-child(3n) .print { background: var(--blue); transform: rotate(-2deg) }
   backdrop-filter: blur(8px);
 }
 #photo-viewer[open] { display: flex; align-items: center; justify-content: center }
+#viewer-frame { position: relative }
 #photo-viewer img {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  max-width: 100cqw;
+  max-height: 100cqh;
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 12px 36px rgb(16 15 19 / 24%);
 }
-#photo-viewer .photo-unavailable { inset: 0; pointer-events: none }
-#photo-viewer #photo-controls { position: absolute; inset: 0 6px }
-#photo-viewer #photo-position {
-  top: max(16px, env(safe-area-inset-top));
-  right: 50%;
-  transform: translateX(50%);
-  height: 28px;
-  font-size: 14px;
+#photo-viewer .photo-unavailable {
+  position: static;
+  width: min(350px, 100cqw);
+  height: min(350px, 100cqh);
+  pointer-events: none;
 }
+#photo-viewer #photo-controls { position: absolute; inset: 0 }
 #photo-viewer #photo-controls svg { width: 32px; height: 32px; padding: 6px }
 #photo-close {
   position: absolute;
@@ -867,6 +868,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <button type="button" id="photo-close" aria-label="Закрыть" autofocus>
               <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             </button>
+            <div id="viewer-frame"></div>
           </dialog>
           <p id="audio-status" role="status"></p>
           <h1 id="card-title" tabindex="-1"></h1>
@@ -1040,7 +1042,7 @@ function openPhotoViewer() {
   snapshot.removeAttribute('id');
   snapshot.alt = '';
   photoOpen.replaceChildren(snapshot);
-  photoViewer.append(photo, missingPhoto, photoControls);
+  document.getElementById('viewer-frame').append(photo, missingPhoto, photoControls);
   photoViewer.showModal();
 }
 

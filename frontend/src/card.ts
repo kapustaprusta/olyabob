@@ -210,7 +210,7 @@ export function enablePhotoViewer() {
     snapshot.removeAttribute('id')
     snapshot.alt = ''
     opener.replaceChildren(snapshot)
-    viewer.append(photo, missing, controls)
+    byId('viewer-frame').append(photo, missing, controls)
     viewer.showModal()
     showPhoto(visibleIndex)
   }

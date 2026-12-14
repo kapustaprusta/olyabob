@@ -811,12 +811,17 @@ test('фото увеличивается на размытом фоне, пос
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
   await page.route('**/slide/*', route => route.fulfill({ path: cake }))
-  await page.route('**/full/*', route => route.fulfill({ path: train }))
+  await page.route('**/full/*', route => route.fulfill({ path: route.request().url().endsWith('/3') ? photo : train }))
   await page.goto('/album/olya#story/1')
   const cover = page.locator('#cover-photo')
+  const counterStyle = () => page.locator('#photo-position').evaluate(el => {
+    const { height, padding, borderRadius, fontSize, fontWeight, color, backgroundColor } = getComputedStyle(el)
+    return { height, padding, borderRadius, fontSize, fontWeight, color, backgroundColor }
+  })
   await page.locator('#photo-next').click()
   await expect(cover).toHaveAttribute('src', '/slide/2')
   const cardPhoto = (await cover.boundingBox())!
+  const cardCounter = await counterStyle()
   await cover.click()
 
   const viewer = page.getByRole('dialog')
@@ -832,9 +837,29 @@ test('фото увеличивается на размытом фоне, пос
   expect(width).toBeGreaterThan(cardPhoto.width)
   expect(height).toBeGreaterThan(cardPhoto.height)
   expect(Math.min(x, y, viewport.width - x - width, viewport.height - y - height)).toBeGreaterThan(0)
+  expect(await counterStyle()).toEqual(cardCounter)
 
+  async function checkControls(aspectRatio: number) {
+    const [frame, counter, prev, next] = await viewer.evaluate(el =>
+      ['img', '#photo-position', '#photo-prev', '#photo-next'].map(selector => {
+        const { left, right, top, width, height } = el.querySelector(selector)!.getBoundingClientRect()
+        return { left, right, top, width, height }
+      }))
+    expect(frame.width / frame.height).toBeCloseTo(aspectRatio)
+    expect(counter.top - frame.top).toBeCloseTo(10, 0)
+    expect(frame.right - counter.right).toBeCloseTo(10, 0)
+    expect(prev.left).toBeCloseTo(frame.left, 0)
+    expect(next.right).toBeCloseTo(frame.right, 0)
+    for (const button of [prev, next]) {
+      expect(button).toMatchObject({ width: 44, height: 44 })
+      expect(button.top + button.height / 2).toBeCloseTo(frame.top + frame.height / 2, 0)
+    }
+  }
+
+  await checkControls(4 / 5)
   await viewer.getByRole('button', { name: 'Следующее фото' }).click()
   await expect(image).toHaveAttribute('src', '/full/3')
+  await checkControls(1)
   await page.mouse.move(600, 360)
   await page.mouse.down()
   await page.mouse.move(360, 360)
