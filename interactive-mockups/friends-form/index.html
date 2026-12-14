@@ -77,9 +77,15 @@
             <span class="star star-small" aria-hidden="true"></span>
             <span class="star star-right" aria-hidden="true"></span>
             <div id="photo-controls" role="group" aria-label="Фотографии истории" hidden>
-              <button type="button" id="photo-prev" aria-label="Предыдущее фото" aria-controls="cover-photo"></button>
               <span id="photo-position" role="status"></span>
-              <button type="button" id="photo-next" aria-label="Следующее фото" aria-controls="cover-photo"></button>
+              <div class="photo-arrows">
+                <button type="button" id="photo-prev" aria-label="Предыдущее фото" aria-controls="cover-photo">
+                  <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M11.5 4 6.5 9l5 5"/></svg>
+                </button>
+                <button type="button" id="photo-next" aria-label="Следующее фото" aria-controls="cover-photo">
+                  <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6.5 4l5 5-5 5"/></svg>
+                </button>
+              </div>
             </div>
             <a id="song-badge" class="cover-badge" target="_blank" rel="noopener noreferrer" hidden>
               <span class="song-arrow" aria-hidden="true">

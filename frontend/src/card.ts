@@ -72,7 +72,7 @@ function showPhoto(position: number) {
   photo.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
   photo.src = photos[index].url
   fitPhoto()
-  byId('photo-position').textContent = `${index + 1} / ${photos.length}`
+  byId('photo-position').textContent = `${index + 1}/${photos.length}`
 }
 
 photo.onload = photo.onerror = fitPhoto

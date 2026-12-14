@@ -21,7 +21,7 @@ function photoCarousel() {
     image.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     image.src = photos[index];
     fitPhoto();
-    position.textContent = (index + 1) + ' / ' + photos.length;
+    position.textContent = (index + 1) + '/' + photos.length;
   }
   image.onload = image.onerror = fitPhoto;
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);

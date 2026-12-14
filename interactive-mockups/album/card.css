@@ -13,10 +13,10 @@
 }
 #preview[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
 #preview[data-tone="blue"] .cover-media::before { background: var(--blue) }
-#preview[data-tone="blue"] #cover-photo {
+#preview[data-tone="blue"] :is(#cover-photo, #photo-controls) {
+  --photo-angle: -2.5deg;
   left: 16.1538%;
   top: 16.6667%;
-  transform: rotate(-2.5deg);
 }
 #preview[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
 #preview[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }

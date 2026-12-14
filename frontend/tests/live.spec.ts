@@ -38,7 +38,7 @@ test('две формы открыты вместе, в альбоме оста�
   await page.getByRole('button', { name: 'Остановить и сохранить запись' }).click()
   await page.getByRole('button', { name: 'Предпросмотр' }).click()
   await expect(page.locator('#audio-badge')).toBeVisible()
-  await expect(page.locator('#photo-position')).toHaveText('1 / 2')
+  await expect(page.locator('#photo-position')).toHaveText('1/2')
   const before = await frameColor(page)
 
   await fill(other, 'Фото ' + randomUUID())
@@ -71,7 +71,7 @@ test('две формы открыты вместе, в альбоме оста�
   await checkPhoto(photo)
   await album.getByRole('button', { name: 'Воспроизвести голосовушку' }).click()
   await album.getByRole('button', { name: 'Следующее фото' }).click()
-  await expect(album.locator('#photo-position')).toHaveText('2 / 2')
+  await expect(album.locator('#photo-position')).toHaveText('2/2')
   await checkPhoto(cake)
   await expect.poll(() => album.locator('#cover-voice').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
 })

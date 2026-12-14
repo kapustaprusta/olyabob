@@ -187,7 +187,7 @@ test('можно выбрать несколько фото, удалить од
   await expect(cover).toHaveAttribute('src', first!)
   await page.getByRole('button', { name: 'Следующее фото' }).click()
   await expect(cover).toHaveAttribute('src', last!)
-  await expect(page.locator('#photo-position')).toHaveText('2 / 2')
+  await expect(page.locator('#photo-position')).toHaveText('2/2')
   await page.locator('#add-story').click()
   await expect(page.locator('#confirmation-photo')).toHaveAttribute('src', first!)
   await expect(page.locator('#confirmation-photo')).toHaveCSS('object-fit', 'contain')
@@ -198,7 +198,7 @@ test('можно выбрать несколько фото, удалить од
   expect(Buffer.from(await uploaded[1].arrayBuffer()).equals(readFileSync(cake))).toBe(true)
 })
 
-test('в предпросмотре и истории только вертикальные фото заполняют рамку', async ({ page }) => {
+test('в предпросмотре и истории только вертикальные фото заполняют рамку, счётчик остаётся справа вверху', async ({ page }) => {
   await page.goto('/add/demo')
   const photos = await page.evaluate(() => [[3024, 1964], [900, 2000], [900, 900]].map(([width, height]) => {
     const canvas = document.createElement('canvas')
@@ -223,12 +223,31 @@ test('в предпросмотре и истории только вертик�
     else await expect(image).not.toHaveCSS('padding-bottom', '0px')
   }
 
+  async function checkControls() {
+    await expect(page.locator('#photo-position')).toHaveText('1/3')
+    const [frame, counter, prev, next] = await page.evaluate(() =>
+      ['cover-photo', 'photo-position', 'photo-prev', 'photo-next'].map(id => {
+        const { top, right, width, height } = document.getElementById(id)!.getBoundingClientRect()
+        return { top, right, width, height }
+      }))
+    // The rotated photo's bounding box adds up to 14px to one of the two insets.
+    const insets = [counter.top - frame.top, frame.right - counter.right]
+    expect(Math.min(...insets)).toBeGreaterThan(5)
+    expect(Math.max(...insets)).toBeLessThan(30)
+    expect(Math.abs(prev.top - next.top)).toBeLessThan(1)
+    expect(Math.round(Math.min(prev.width, prev.height, next.width, next.height))).toBeGreaterThanOrEqual(44)
+    const arrows = await page.locator('#photo-controls svg').evaluateAll(icons =>
+      icons.map(icon => [icon.clientWidth, icon.clientHeight]))
+    expect(arrows).toEqual([[24, 24], [24, 24]])
+  }
+
   for (const [key, value] of Object.entries(fields)) await page.locator('#' + key).fill(value)
   await page.locator('#photo-file').setInputFiles(photos.map(({ url }, i) => ({
     name: i + '.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64'),
   })))
   await page.locator('#preview-button').click()
   await checkPhoto(0, 'contain')
+  await checkControls()
   await page.locator('#photo-next').click()
   await checkPhoto(1, 'cover')
   await page.locator('#photo-prev').click()
@@ -240,6 +259,7 @@ test('в предпросмотре и истории только вертик�
   }))
   await page.goto('/album/olya#story/1')
   await checkPhoto(0, 'contain')
+  await checkControls()
   await page.locator('#photo-next').click()
   await checkPhoto(1, 'cover')
   await page.locator('#photo-next').click()
@@ -392,7 +412,7 @@ test('карусель листается с клавиатуры, свайпо�
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * .3, y)
   await page.mouse.up()
-  await expect(page.locator('#photo-position')).toHaveText('1 / 3')
+  await expect(page.locator('#photo-position')).toHaveText('1/3')
   await page.getByText('К поздравлениям').click()
   await rows.last().click()
   await expect(cover).toHaveAttribute('src', '/photo')
