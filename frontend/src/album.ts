@@ -39,6 +39,7 @@ function storyRow(story: AlbumStory) {
 
 function openAlbum() {
   loadPhoto(byId<HTMLImageElement>('album-portrait'), portrait)
+  const focusOptions: FocusOptions = { preventScroll: true }
   let stories: AlbumStory[] = []
   let currentPage: HTMLElement | undefined
   let cancelLoad: (() => void) | undefined
@@ -58,7 +59,7 @@ function openAlbum() {
       list.replaceChildren(...next.map(storyRow))
       if (refocus) {
         const target = [...list.querySelectorAll('a')].find(link => link.href === active.href) ?? contents
-        target.focus({ preventScroll: true })
+        target.focus(focusOptions)
       }
     }
     stories = next
@@ -103,7 +104,7 @@ function openAlbum() {
       position = undefined
     }
     const target = restore?.link ?? page
-    target.focus({ preventScroll: true })
+    target.focus(focusOptions)
     window.scrollTo(0, restore?.top ?? 0)
     updateBackBar()
     if (returning) {
@@ -112,6 +113,9 @@ function openAlbum() {
   }
 
   history.scrollRestoration = 'manual'
+  // WebKit can show a focus ring when restoring the story link after a tap.
+  window.addEventListener('pointerdown', () => { focusOptions.focusVisible = false })
+  window.addEventListener('keydown', () => { focusOptions.focusVisible = true })
   window.addEventListener('scroll', updateBackBar)
   window.addEventListener('hashchange', navigate)
   navigate()
