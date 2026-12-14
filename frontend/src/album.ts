@@ -2,7 +2,6 @@ import { byId, loadPage } from './main'
 import { musicService, renderCard, signature, songLink, stopCard, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
-import portrait from '../../interactive-mockups/album/assets/portrait.png'
 import '../../interactive-mockups/album/collage.css'
 import './album.css'
 
@@ -38,7 +37,13 @@ function storyRow(story: AlbumStory) {
 }
 
 function openAlbum() {
-  loadPhoto(byId<HTMLImageElement>('album-portrait'), portrait)
+  const portrait = byId<HTMLImageElement>('album-portrait')
+  const collage = cover.querySelector<HTMLElement>('.collage')!
+  collage.style.visibility = 'hidden'
+  void portrait.decode()
+    .catch(() => { portrait.hidden = true })
+    .finally(() => { collage.style.visibility = '' })
+
   const focusOptions: FocusOptions = { preventScroll: true }
   let stories: AlbumStory[] = []
   let currentPage: HTMLElement | undefined

@@ -504,6 +504,28 @@ test('запись голоса, прослушивание и отправка'
   await expect(page.locator('#photo-list img')).toHaveCount(0)
 })
 
+test('портрет обложки загружается с высоким приоритетом даже без скриптов', async ({ page }) => {
+  await page.route('**/*', route => route.request().resourceType() === 'script' ? route.abort() : route.fallback())
+  await page.goto('/album/olya')
+  const portrait = page.locator('#album-portrait')
+  await expect(portrait).toHaveAttribute('fetchpriority', 'high')
+  expect(await portrait.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+})
+
+test('коллаж ждёт портрета, а кнопка открытия альбома доступна сразу', async ({ page }) => {
+  let hold!: (route: Route) => void
+  const pending = new Promise<Route>(resolve => { hold = resolve })
+  await page.route('**/portrait*.webp', hold)
+  await page.goto('/album/olya', { waitUntil: 'domcontentloaded' })
+  const request = await pending
+  await expect(page.getByText('Погнали!')).toBeVisible()
+  await expect(page.locator('.collage')).toBeHidden()
+
+  await request.continue()
+  await expect(page.locator('#album-portrait')).toBeVisible()
+  await expect(page.locator('.collage')).toBeVisible()
+})
+
 test('пустой альбом не содержит демоисторий', async ({ page }) => {
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [] }))
   await page.goto('/album/olya')

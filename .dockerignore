@@ -12,7 +12,6 @@ interactive-mockups/album/*
 !interactive-mockups/album/assets/
 interactive-mockups/album/assets/*
 !interactive-mockups/album/assets/*.svg
-!interactive-mockups/album/assets/portrait.png
 !frontend/
 frontend/node_modules
 frontend/dist
