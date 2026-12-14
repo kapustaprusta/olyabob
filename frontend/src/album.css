@@ -144,6 +144,11 @@ li:nth-child(3n) .print { transform: rotate(-2deg) }
   .back-bar::after { transition: opacity .15s ease-out }
   .print, .arrow { transition: transform .18s ease-out }
   .open-album { transition: background-color .18s ease-out }
-  #cover, #stories, #detail { animation: appear .2s ease-out }
-  @keyframes appear { from { opacity: 0; transform: translateY(4px) } }
+  #cover, #stories, #detail {
+    --appear-offset: 4px;
+    /* WebKit can scroll to the hash target while it is still shifted down. */
+    scroll-margin-top: var(--appear-offset);
+    animation: appear .2s ease-out;
+  }
+  @keyframes appear { from { opacity: 0; transform: translateY(var(--appear-offset)) } }
 }

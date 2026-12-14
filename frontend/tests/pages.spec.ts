@@ -673,6 +673,7 @@ test('ссылки назад остаются сверху при прокру�
 
   const row = page.locator('#story-list a').nth(7)
   await waitForPage('#stories')
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await expectSeparator(false)
   await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
   const top = await page.evaluate(() => window.scrollY)
