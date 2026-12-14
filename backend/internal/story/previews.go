@@ -52,11 +52,6 @@ func (s *Service) RunPhotoPreviews(ctx context.Context) {
 	}
 }
 
-func (s *Service) HasThumbnail(path string) bool {
-	_, err := s.media.Stat(path + ".thumb.jpg")
-	return err == nil
-}
-
 func (s *Service) preparePhoto(path string) error {
 	const thumbSize, cardSize = 480, 1200
 	card, thumb := path+".card.jpg", path+".thumb.jpg"
@@ -75,9 +70,10 @@ func (s *Service) preparePhoto(path string) error {
 	}
 	long := max(cfg.Width, cfg.Height)
 	_, cardErr := s.media.Stat(card)
+	_, thumbErr := s.media.Stat(thumb)
 	// Keep animation and transparency intact in the large view.
 	needCard := format == "jpeg" && long > cardSize && cardErr != nil
-	needThumb := !s.HasThumbnail(path)
+	needThumb := thumbErr != nil
 	if !needCard && !needThumb {
 		return nil
 	}
@@ -114,7 +110,7 @@ func (s *Service) savePreview(path string, img image.Image, quality int, origina
 	if originalSize > 0 && int64(buf.Len()) >= originalSize {
 		return nil
 	}
-	// Readers keep using the original until the entire copy is ready.
+	// Publish only complete previews.
 	tmp := path + ".tmp"
 	defer s.media.Remove(tmp)
 	if err := s.media.WriteFile(tmp, buf.Bytes(), 0600); err != nil {

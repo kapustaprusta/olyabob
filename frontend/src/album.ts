@@ -1,5 +1,5 @@
 import { byId, loadPage } from './main'
-import { enablePhotoViewer, musicService, preloadNeighbors, renderCard, signature, songLink, stopCard, type Story } from './card'
+import { enablePhotoViewer, musicService, preloadNeighbors, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
 import '../../interactive-mockups/album/collage.css'
@@ -27,7 +27,7 @@ function storyRow(story: AlbumStory) {
   applyPalette(row, story.palette)
   row.querySelector('a')!.href = '#story/' + story.id
   const photo = story.photos?.[0] ?? story.photo
-  loadPhoto(row.querySelector<HTMLElement>('.print')!, photo.thumbnailUrl ?? photo.url)
+  loadPhoto(row.querySelector<HTMLElement>('.print')!, thumbnailUrl(photo))
   row.querySelector('.sender')!.textContent = signature(story.sender)
   row.querySelector('.title')!.textContent = story.title
   const label = row.querySelector('.audio-label')!

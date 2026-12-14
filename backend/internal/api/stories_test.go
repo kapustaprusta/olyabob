@@ -233,7 +233,11 @@ func TestStoryPhotosPostgres(t *testing.T) {
 	require.Equal(t, base+"photo", c.Photo["url"])
 	require.Equal(t, c.Photo, c.Photos[0])
 	for i, expected := range [][]byte{first, second, third} {
-		w := get(c.Photos[i]["url"])
+		slide := c.Photos[i]
+		require.Equal(t, slide["url"]+"?size=thumb", slide["thumbnailUrl"])
+		require.Equal(t, 404, get(slide["thumbnailUrl"]).Code)
+		require.Equal(t, expected, get(slide["displayUrl"]).Body.Bytes())
+		w := get(slide["url"])
 		require.Equal(t, 200, w.Code)
 		require.Equal(t, expected, w.Body.Bytes())
 	}
@@ -259,7 +263,8 @@ func TestAlbumPreviewsPostgres(t *testing.T) {
 	first := cards[0].Photo
 	require.Equal(t, first["url"]+"?size=thumb", first["thumbnailUrl"])
 	require.Equal(t, first["url"]+"?size=card", first["displayUrl"])
-	require.Equal(t, photo, get(first["thumbnailUrl"]).Body.Bytes())
+	require.Equal(t, 404, get(first["thumbnailUrl"]).Code)
+	require.Equal(t, photo, get(first["displayUrl"]).Body.Bytes())
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -290,10 +295,11 @@ func TestAlbumPreviewsPostgres(t *testing.T) {
 	require.Len(t, cards, 2)
 	second := cards[1].Photos[1]
 	require.Equal(t, second["url"]+"?size=thumb", second["thumbnailUrl"])
-	require.NotContains(t, cards[1].Photos[2], "thumbnailUrl")
+	require.Equal(t, 404, get(cards[1].Photos[2]["thumbnailUrl"]).Code)
 	check(second["displayUrl"], 1200)
 	require.Equal(t, photo, get(second["url"]).Body.Bytes())
-	require.Equal(t, broken, get(cards[1].Photo["thumbnailUrl"]).Body.Bytes())
+	require.Equal(t, 404, get(cards[1].Photo["thumbnailUrl"]).Code)
+	require.Equal(t, broken, get(cards[1].Photo["displayUrl"]).Body.Bytes())
 
 	// A new, full carousel gets a thumbnail for every slot without a restart.
 	var transparent, frame bytes.Buffer

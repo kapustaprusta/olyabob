@@ -8,6 +8,10 @@ const train = fileURLToPath(new URL('../../interactive-mockups/album/assets/trai
 const voice = fileURLToPath(new URL('../../interactive-mockups/friends-form/example-voice.m4a', import.meta.url))
 const fields = { sender: 'Лизы', recipient: 'Ольчику', title: 'До первого автобуса', message: 'С днём рождения!' }
 
+function albumPhoto(thumbnailUrl: string) {
+  return { thumbnailUrl, url: '/full' + thumbnailUrl }
+}
+
 test.beforeEach(async ({ page, browserName }) => {
   if (browserName === 'webkit') {
     // WebKit omits multipart file bytes in intercepted requests. Let the browser encode
@@ -326,7 +330,8 @@ test('в предпросмотре и истории только вертик�
     const ctx = canvas.getContext('2d')!
     ctx.lineWidth = 40
     ctx.strokeRect(0, 0, width, height)
-    return { width, height, url: canvas.toDataURL() }
+    const url = canvas.toDataURL()
+    return { width, height, url, thumbnailUrl: url }
   }))
 
   async function checkPhoto(index: number, fit: 'cover' | 'contain') {
@@ -537,7 +542,7 @@ test('пустой альбом не содержит демоисторий', a
 
 test('индикаторы обложек исчезают независимо при загрузке и ошибке', async ({ page }) => {
   const stories = ['slow', 'ready', 'broken'].map((id, palette) => ({
-    ...fields, id, palette, photo: { url: '/cover/' + id }, audio: null,
+    ...fields, id, palette, photo: albumPhoto('/cover/' + id), audio: null,
   }))
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: stories }))
   await page.route('**/cover/ready', route => route.fulfill({ path: cake }))
@@ -558,45 +563,50 @@ test('индикаторы обложек исчезают независимо 
   await expect(page.locator('.print[aria-busy]')).toHaveCount(0)
 })
 
-test('список запрашивает миниатюру, карточка сохраняет её до загрузки фото и готовит следующий кадр', async ({ page }) => {
-  const photos = [
-    { url: '/full/1', thumbnailUrl: '/small/1', displayUrl: '/slide/1' },
-    { url: '/full/2', displayUrl: '/slide/2' },
-    { url: '/full/3', displayUrl: '/slide/3' },
-  ]
+test('список и карточка загружают только миниатюры, просмотр запрашивает лишь выбранный оригинал', async ({ page }) => {
+  // Even an older response with displayUrl must not trigger intermediate-size downloads.
+  const photos = [1, 2, 3].map(i => ({
+    url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i,
+  }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
   const requests: string[] = []
-  let release!: () => void
-  const first = new Promise<void>(resolve => { release = resolve })
-  await page.route(/\/(small|slide|full)\/\d$/, async route => {
+  const large = () => requests.filter(path => !path.startsWith('/small/'))
+  await page.route(/\/(small|slide|full)\/\d$/, route => {
     const path = new URL(route.request().url()).pathname
     requests.push(path)
-    if (path === '/slide/1') await first
-    await route.fulfill({ path: path === '/slide/2' ? train : cake })
+    return route.fulfill({ path: path.endsWith('/2') ? train : cake })
   })
 
   await page.goto('/album/olya#stories')
   const row = page.locator('#story-list a')
-  await expect.poll(() => row.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
-  expect(requests).toEqual(['/small/1'])
+  await expect(row.locator('img')).toHaveAttribute('src', '/small/1')
+  await expect.poll(() => [...requests].sort()).toEqual(['/small/1', '/small/2', '/small/3'])
   await row.click()
   const cover = page.locator('#cover-photo')
-  await expect(cover).toHaveAttribute('src', /\/small\/1$/)
+  await expect(cover).toHaveAttribute('src', '/small/1')
   await expect(cover).toHaveCSS('object-fit', 'cover')
-  await expect.poll(() => requests).toEqual(['/small/1', '/slide/1'])
-  release()
-  await expect(cover).toHaveAttribute('src', '/slide/1')
-  await expect.poll(() => requests).toEqual(['/small/1', '/slide/1', '/slide/2'])
   await page.locator('#photo-next').click()
-  await expect(cover).toHaveAttribute('src', '/slide/2')
-  await expect.poll(() => requests).toEqual(['/small/1', '/slide/1', '/slide/2', '/slide/3'])
+  await expect(cover).toHaveAttribute('src', '/small/2')
+  expect(large()).toEqual([])
+
+  await cover.click()
+  const viewer = page.getByRole('dialog')
+  await expect(viewer.locator('img')).toHaveAttribute('src', '/full/2')
+  expect(large()).toEqual(['/full/2'])
+  await viewer.locator('#photo-prev').click()
+  await expect(viewer.locator('img')).toHaveAttribute('src', '/full/1')
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+  await page.locator('#photo-prev').click()
+  await expect(cover).toHaveAttribute('src', '/small/3')
+  expect(large()).toEqual(['/full/2', '/full/1'])
 })
 
 test('список готовит только соседние миниатюры видимых историй и учитывает экономию трафика', async ({ page }) => {
   const stories = Array.from({ length: 10 }, (_, i) => {
     const photos = [1, 2, 3, 4].map(n => ({
-      url: `/full/${i}/${n}`, thumbnailUrl: `/small/${i}/${n}`, displayUrl: `/slide/${i}/${n}`,
+      url: `/full/${i}/${n}`, thumbnailUrl: `/small/${i}/${n}`,
     }))
     return { ...fields, id: String(i), palette: 0, photo: photos[0], photos, audio: null }
   })
@@ -624,10 +634,8 @@ test('список готовит только соседние миниатюр
   expect(extra()).toEqual([])
 })
 
-test('кнопки и клавиатура листают миниатюры, пока все крупные фото задержаны', async ({ page }) => {
-  const photos = [1, 2, 3].map(i => ({
-    url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i,
-  }))
+test('кнопки и клавиатура листают миниатюры без повторных запросов', async ({ page }) => {
+  const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
   const requested: string[] = []
@@ -635,12 +643,6 @@ test('кнопки и клавиатура листают миниатюры, п
     const path = new URL(route.request().url()).pathname
     requested.push(path)
     return route.fulfill({ path: path === '/small/2' ? photo : cake })
-  })
-  let release!: () => void
-  const hold = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/slide/*', async route => {
-    await hold
-    await route.fulfill({ path: route.request().url().endsWith('/2') ? photo : cake })
   })
   await page.goto('/album/olya#stories')
   const row = page.locator('#story-list a')
@@ -652,6 +654,7 @@ test('кнопки и клавиатура листают миниатюры, п
     await expect(cover).toBeVisible()
     await expect(cover).toHaveAttribute('alt', 'Фото ' + position + ' из 3')
     await expect(page.locator('#photo-position')).toHaveText(position + '/3')
+    await expect(page.locator('#photo-position')).not.toHaveAttribute('aria-busy')
   }
   await check(1)
   await page.locator('#photo-prev').click()
@@ -661,16 +664,11 @@ test('кнопки и клавиатура листают миниатюры, п
   await page.locator('#photo-next').click()
   await check(2)
   await expect(cover).toHaveCSS('object-fit', 'contain')
-  release()
-  await expect(cover).toHaveAttribute('src', '/slide/2')
-  await expect(page.locator('#photo-position')).toHaveText('2/3')
   expect(requested).toHaveLength(3)
 })
 
 test('номер меняется вместе с миниатюрой, медленное фото можно пролистать', async ({ page }) => {
-  const photos = [1, 2, 3].map(i => ({
-    url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i,
-  }))
+  const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
   await page.route('**/small/1', route => route.fulfill({ path: cake }))
@@ -678,12 +676,6 @@ test('номер меняется вместе с миниатюрой, медл
   let release!: (route: Route) => void
   const second = new Promise<Route>(resolve => { release = resolve })
   await page.route('**/small/2', release)
-  let releaseSlides!: () => void
-  const hold = new Promise<void>(resolve => { releaseSlides = resolve })
-  await page.route('**/slide/*', async route => {
-    await hold
-    await route.fulfill({ path: train })
-  })
 
   await page.goto('/album/olya#story/1', { waitUntil: 'domcontentloaded' })
   const cover = page.locator('#cover-photo')
@@ -706,37 +698,54 @@ test('номер меняется вместе с миниатюрой, медл
   await expect(cover).toHaveAttribute('src', '/small/2')
   await expect(counter).toHaveText('2/3')
   await expect(counter).not.toHaveAttribute('aria-busy')
-  releaseSlides()
-  await expect(cover).toHaveAttribute('src', '/slide/2')
-  await expect(counter).toHaveText('2/3')
 })
 
-test('поздняя миниатюра не заменяет большое фото, а при сбое большого остаётся видна', async ({ page }) => {
-  const photos = [1, 2].map(i => ({
-    url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i,
-  }))
+test('в просмотре поздние ответы не заменяют выбранное фото, при ошибке остаётся миниатюра', async ({ page }) => {
+  const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
-  let release!: (route: Route) => void
-  const late = new Promise<Route>(resolve => { release = resolve })
-  await page.route('**/small/1', release)
-  await page.route('**/small/2', route => route.fulfill({ path: train }))
-  await page.route('**/slide/1', route => route.fulfill({ path: photo }))
-  await page.route('**/slide/2', route => route.fulfill({ status: 503 }))
+  const pending = new Map<string, Route>()
+  await page.route(/\/(small|full)\/\d$/, route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/small/1' || path === '/small/3') return route.fulfill({ path: cake })
+    if (path === '/full/2') return route.fulfill({ path: train })
+    pending.set(path, route)
+  })
   await page.goto('/album/olya#story/1', { waitUntil: 'domcontentloaded' })
   const cover = page.locator('#cover-photo')
-  await expect(cover).toHaveAttribute('src', '/slide/1')
-  await (await late).fulfill({ path: cake })
-  await page.waitForLoadState('networkidle')
-  await expect(cover).toHaveAttribute('src', '/slide/1')
+  const frame = page.locator('#viewer-frame')
+  const counter = page.locator('#photo-position')
+  await expect(cover).toHaveAttribute('src', '/small/1')
   await page.locator('#photo-next').click()
-  await expect(cover).toHaveAttribute('src', '/small/2')
+  await expect(counter).toHaveAttribute('aria-busy', 'true')
+  await cover.click()
+  await expect.poll(() => pending.has('/full/1')).toBe(true)
+  await expect(frame).toHaveAttribute('aria-busy', 'true')
+  await expect(counter).not.toHaveAttribute('aria-busy')
+
+  await page.locator('#photo-next').click()
+  await expect(cover).toHaveAttribute('src', '/full/2')
+  await expect(frame).not.toHaveAttribute('aria-busy')
+  await pending.get('/small/2')!.fulfill({ path: train })
+  await pending.get('/full/1')!.fulfill({ path: cake })
+  await page.waitForLoadState('networkidle')
+  await expect(cover).toHaveAttribute('src', '/full/2')
+  await expect(counter).toHaveText('2/3')
+
+  await page.locator('#photo-next').click()
+  await expect(cover).toHaveAttribute('src', '/small/3')
+  await expect(frame).toHaveAttribute('aria-busy', 'true')
+  await expect.poll(() => pending.has('/full/3')).toBe(true)
+  await pending.get('/full/3')!.fulfill({ status: 503 })
+  await expect(frame).not.toHaveAttribute('aria-busy')
+  await expect(cover).toHaveAttribute('src', '/small/3')
   await expect(cover).toBeVisible()
+  await expect(counter).toHaveText('3/3')
   await expect(page.getByText('Фото недоступно')).toBeHidden()
 })
 
 test('пока загружается следующее фото, вертикальный снимок сохраняет масштаб и номер', async ({ page }) => {
-  const photos = [{ url: '/cake' }, { url: '/train' }]
+  const photos = [albumPhoto('/cake'), albumPhoto('/train')]
   const story = {
     ...fields, id: '1', palette: 0, photo: photos[0], photos,
     audio: { kind: 'song', url: 'https://example.com/song' },
@@ -747,7 +756,8 @@ test('пока загружается следующее фото, вертик�
   const pending = new Promise<Route>(resolve => { hold = resolve })
   await page.route('**/train', hold)
 
-  await page.goto('/album/olya#story/1')
+  // The card preloads the second thumbnail, whose response this test holds back.
+  await page.goto('/album/olya#story/1', { waitUntil: 'domcontentloaded' })
   const cover = page.locator('#cover-photo')
   const counter = page.locator('#photo-position')
   await expect(cover).toHaveCSS('object-fit', 'cover')
@@ -768,12 +778,17 @@ test('пока загружается следующее фото, вертик�
 })
 
 test('карусель листается с клавиатуры, свайпом и кнопками даже при недоступном снимке', async ({ page }) => {
-  const photos = [{ url: '/photo' }, { url: '/missing' }, { url: '/cake' }]
+  const photos = [albumPhoto('/photo'), { url: '/missing' }, albumPhoto('/cake')]
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   const old = { ...fields, id: '2', palette: 2, photo: photos[0], audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story, old] }))
   await page.route('**/photo', route => route.fulfill({ path: photo }))
-  await page.route('**/missing', route => route.fulfill({ status: 404 }))
+  await page.route('**/missing?size=thumb', route => route.fulfill({ status: 404 }))
+  let originals = 0
+  await page.route('**/missing', route => {
+    originals++
+    return route.fulfill({ status: 404 })
+  })
   await page.route('**/cake', route => route.fulfill({ path: cake }))
   await page.goto('/album/olya#stories')
   const rows = page.locator('#story-list a')
@@ -785,12 +800,17 @@ test('карусель листается с клавиатуры, свайпо�
   await expect(cover).toHaveAttribute('src', '/cake')
   await expect(cover).toHaveCSS('object-fit', 'cover')
   await page.getByRole('button', { name: 'Предыдущее фото' }).click()
-  await expect(page.getByText('Фото недоступно')).toBeVisible()
+  await expect(page.getByText('Открыть фото')).toBeVisible()
   await expect(cover).toHaveCSS('object-fit', 'contain')
+  expect(originals).toBe(0)
+  await page.locator('#photo-open').click()
+  await expect(page.getByText('Фото недоступно')).toBeVisible()
+  expect(originals).toBe(1)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('ArrowRight')
   await expect(cover).toBeVisible()
   await expect(cover).toHaveCSS('object-fit', 'cover')
-  await expect(page.getByText('Фото недоступно')).toBeHidden()
+  await expect(page.getByText('Открыть фото')).toBeHidden()
   const box = (await cover.boundingBox())!
   const y = box.y + box.height / 2
   await page.mouse.move(box.x + box.width * .7, y)
@@ -804,9 +824,43 @@ test('карусель листается с клавиатуры, свайпо�
   await expect(page.locator('#photo-controls')).toBeHidden()
 })
 
+test('закрытие одиночного фото во время загрузки убирает индикатор и сохраняет миниатюру', async ({ page }) => {
+  const picture = { url: '/full/1', thumbnailUrl: '/small/1' }
+  const story = { ...fields, id: '1', palette: 0, photo: picture, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  await page.route('**/small/1', route => route.fulfill({ path: cake }))
+  let release!: (route: Route) => void
+  const pending = new Promise<Route>(resolve => { release = resolve })
+  await page.route('**/full/1', release)
+  await page.goto('/album/olya#story/1')
+  const cover = page.locator('#cover-photo')
+  const frame = page.locator('#viewer-frame')
+  await cover.click()
+  await expect(frame).toHaveAttribute('aria-busy', 'true')
+  await expect(frame.locator('img')).toHaveAttribute('src', '/small/1')
+  await expect.poll(() => frame.evaluate(el => {
+    const ring = getComputedStyle(el, '::after')
+    const centered = (start: string, end: string) => start === 'auto' && end === 'auto'
+      || (parseFloat(start) > 0 && Math.abs(parseFloat(start) - parseFloat(end)) < 1)
+    return {
+      visible: ring.content !== 'none' && ring.opacity === '1' && parseFloat(ring.width) > 0,
+      horizontal: ring.left === ring.right && centered(ring.marginLeft, ring.marginRight),
+      vertical: ring.top === ring.bottom && centered(ring.marginTop, ring.marginBottom),
+      pointerEvents: ring.pointerEvents,
+    }
+  })).toEqual({ visible: true, horizontal: true, vertical: true, pointerEvents: 'none' })
+  await page.keyboard.press('Escape')
+  await expect(frame).not.toHaveAttribute('aria-busy')
+  await expect(cover).toHaveAttribute('src', '/small/1')
+  await (await pending).fulfill({ path: train })
+  await page.waitForLoadState('networkidle')
+  await expect(cover).toHaveAttribute('src', '/small/1')
+  await expect(cover).toBeVisible()
+})
+
 test('замена миниатюры на оригинал не сдвигает увеличенное фото, стрелки и номер', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 840 })
-  const photos = [1, 2].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i }))
+  const photos = [1, 2].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
   const svg = (width: number, height: number) => ({
@@ -816,31 +870,33 @@ test('замена миниатюры на оригинал не сдвигае�
   await page.route('**/small/1', route => route.fulfill(svg(191, 240)))
   await page.route('**/small/2', route => route.fulfill(svg(240, 135)))
   const pending = new Map<string, Route>()
-  await page.route(/\/(slide|full)\/\d$/, route => { pending.set(new URL(route.request().url()).pathname, route) })
+  await page.route('**/full/*', route => { pending.set(new URL(route.request().url()).pathname, route) })
 
   await page.goto('/album/olya#story/1', { waitUntil: 'domcontentloaded' })
   const cover = page.locator('#cover-photo')
   await expect(cover).toHaveAttribute('src', '/small/1')
-  await expect.poll(() => pending.has('/slide/1')).toBe(true)
   await cover.click()
   const viewer = page.getByRole('dialog')
+  const frame = viewer.locator('#viewer-frame')
   const layout = () => viewer.evaluate(el =>
     ['img', '#viewer-frame', '#photo-prev', '#photo-next', '#photo-position'].map(selector =>
       el.querySelector(selector)!.getBoundingClientRect().toJSON()))
   await page.evaluate(() => document.fonts.ready)
-  await pending.get('/slide/1')!.fulfill(svg(957, 1200))
 
   // Resizing to a thumbnail rounds the shorter side to a whole pixel.
   for (const [i, width, height] of [[1, 1914, 2400], [2, 2400, 1354]]) {
     if (i === 2) await viewer.locator('#photo-next').click()
     await expect(viewer.locator('img')).toHaveAttribute('src', '/small/' + i)
     await expect(viewer.getByRole('status')).toHaveText(i + '/2')
+    await expect(viewer.getByRole('status')).not.toHaveAttribute('aria-busy')
+    await expect(frame).toHaveAttribute('aria-busy', 'true')
     await expect.poll(() => pending.has('/full/' + i)).toBe(true)
     const before = await layout()
     expect(Math.max(before[0].width, before[0].height)).toBeGreaterThan(600)
     expect(before[0].width / before[0].height).toBeCloseTo(width / height, 1)
     await pending.get('/full/' + i)!.fulfill(svg(width, height))
     await expect(viewer.locator('img')).toHaveAttribute('src', '/full/' + i)
+    await expect(frame).not.toHaveAttribute('aria-busy')
     expect(await layout()).toEqual(before)
   }
 })
@@ -848,10 +904,10 @@ test('замена миниатюры на оригинал не сдвигае�
 test('фото увеличивается на размытом фоне, после Esc карточка показывает выбранный кадр', async ({ page, browserName }) => {
   const viewport = { width: 960, height: 720 }
   await page.setViewportSize(viewport)
-  const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, displayUrl: '/slide/' + i }))
+  const photos = [1, 2, 3].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
-  await page.route('**/slide/*', route => route.fulfill({ path: cake }))
+  await page.route('**/small/*', route => route.fulfill({ path: route.request().url().endsWith('/3') ? photo : cake }))
   await page.route('**/full/*', route => route.fulfill({ path: route.request().url().endsWith('/3') ? photo : train }))
   await page.goto('/album/olya#story/1')
   const cover = page.locator('#cover-photo')
@@ -860,7 +916,7 @@ test('фото увеличивается на размытом фоне, пос
     return { height, padding, borderRadius, fontSize, fontWeight, color, backgroundColor }
   })
   await page.locator('#photo-next').click()
-  await expect(cover).toHaveAttribute('src', '/slide/2')
+  await expect(cover).toHaveAttribute('src', '/small/2')
   const cardPhoto = (await cover.boundingBox())!
   const cardCounter = await counterStyle()
   const cardBorder = await cover.evaluate(el => getComputedStyle(el).boxShadow)
@@ -944,7 +1000,7 @@ test.describe('просмотр одиночного фото', () => {
   test.use({ hasTouch: true })
 
   test('одиночное фото открывается без кнопок и закрывается касанием фона или Esc', async ({ page }) => {
-    const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+    const story = { ...fields, id: '1', palette: 0, photo: albumPhoto('/photo'), audio: null }
     await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
     await page.route('**/photo', route => route.fulfill({ path: photo }))
     await page.goto('/album/olya#story/1')
@@ -953,7 +1009,7 @@ test.describe('просмотр одиночного фото', () => {
     const image = viewer.locator('img')
 
     await page.locator('#cover-photo').tap()
-    await expect(image).toHaveAttribute('src', '/photo')
+    await expect(image).toHaveAttribute('src', '/full/photo')
     await expect(viewer.getByRole('button')).toHaveCount(0)
     await image.tap()
     await expect(viewer).toBeVisible()
@@ -971,7 +1027,7 @@ test.describe('просмотр одиночного фото', () => {
 })
 
 test('«Погнали!» и возврат из карточки по ссылке или через браузер обновляют список', async ({ page }) => {
-  const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+  const story = { ...fields, id: '1', palette: 0, photo: albumPhoto('/photo'), audio: null }
   const records: typeof story[] = []
   let requests = 0
   await page.route('**/api/album/olya/stories', route => {
@@ -1021,7 +1077,7 @@ test.describe('возврат к списку историй', () => {
   test.use({ hasTouch: true })
 
   test('рамка фокуса видна с клавиатуры и скрыта после касания', async ({ page }) => {
-    const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+    const story = { ...fields, id: '1', palette: 0, photo: albumPhoto('/photo'), audio: null }
     const records = [story]
     await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
     await page.route('**/photo', route => route.fulfill({ path: photo }))
@@ -1051,7 +1107,7 @@ test.describe('возврат к списку историй', () => {
 })
 
 test('при возврате список доступен сразу, даже если обновление задержалось или не удалось', async ({ page }) => {
-  const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+  const story = { ...fields, id: '1', palette: 0, photo: albumPhoto('/photo'), audio: null }
   const url = '**/api/album/olya/stories'
   await page.route(url, route => route.fulfill({ json: [story] }))
   await page.route('**/photo', route => route.fulfill({ path: photo }))
@@ -1083,7 +1139,7 @@ test('при возврате список доступен сразу, даже
 test('только в списке заголовок занимает не больше трёх строк', async ({ page }) => {
   const titles = ['Как мы пропустили последний автобус и пели любимые песни на остановке до самого утра', 'Лето']
   const records = titles.map((title, i) => ({
-    ...fields, title, id: String(i), palette: i, photo: { url: '/photo' }, audio: null,
+    ...fields, title, id: String(i), palette: i, photo: albumPhoto('/photo'), audio: null,
   }))
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
   await page.route('**/photo', route => route.fulfill({ path: photo }))
@@ -1102,7 +1158,7 @@ test('только в списке заголовок занимает не бо
 test('цвет списка и карточки определяется палитрой из API, а не порядком в списке', async ({ page }) => {
   const root = '/api/album/olya/stories/'
   const records = [19, 0, 2].map((palette, i) => ({
-    ...fields, id: String(i), palette, photo: { url: root + i + '/photo' },
+    ...fields, id: String(i), palette, photo: albumPhoto(root + i + '/photo'),
     audio: i === 0 ? { kind: 'voice', duration: 5, url: root + i + '/voice' } : null,
   }))
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
@@ -1130,7 +1186,7 @@ test('цвет списка и карточки определяется пал�
 
 test('ссылки назад остаются сверху при прокрутке, а список сохраняет позицию', async ({ page }) => {
   const records = Array.from({ length: 14 }, (_, i) => ({
-    ...fields, id: String(i), palette: i, message: fields.message.repeat(100), photo: { url: '/photo' }, audio: null,
+    ...fields, id: String(i), palette: i, message: fields.message.repeat(100), photo: albumPhoto('/photo'), audio: null,
   }))
   await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
   await page.route('**/photo', route => route.fulfill({ path: photo }))

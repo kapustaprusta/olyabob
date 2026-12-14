@@ -6,7 +6,7 @@ import './card.css'
 
 export type Song = { kind: 'song', url: string, title?: string, artist?: string }
 export type Voice = { kind: 'voice', url: string, duration: number, wave?: string }
-type Photo = { url: string, thumbnailUrl?: string, displayUrl?: string }
+type Photo = { url: string, thumbnailUrl?: string }
 export type Story = {
   palette: number
   sender: string
@@ -58,14 +58,14 @@ const photoTemplate = byId<HTMLImageElement>('cover-photo')
 const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
 const controls = byId('photo-controls')
 const counter = byId('photo-position')
-const opener = byId('photo-open')
+const opener = byId<HTMLButtonElement>('photo-open')
 const viewer = byId<HTMLDialogElement>('photo-viewer')
+const frame = byId('viewer-frame')
 // Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
 const thumbnails = new Map<string, HTMLImageElement>()
 const thumbnailLimit = 20
 const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
-let pendingPhoto: HTMLImageElement | undefined
-let prefetched: HTMLImageElement | undefined
+let pendingPhoto: { original?: HTMLImageElement } | undefined
 let photos: Photo[] = []
 let index = 0
 let visibleIndex = 0
@@ -79,9 +79,15 @@ function loadImage(url: string, priority: 'high' | 'low') {
   return image
 }
 
+export function thumbnailUrl(photo: Photo) {
+  // Older album responses can omit the thumbnail link for a newly added slide.
+  return photo.thumbnailUrl ?? photo.url + '?size=thumb'
+}
+
 function thumbnailFor(photo: Photo, priority: 'high' | 'low' = 'high') {
-  const url = photo.thumbnailUrl
-  if (!url) return
+  // The form already has a local file. Keep its temporary URL out of the album cache.
+  if (photo.url.startsWith('blob:')) return loadImage(photo.url, priority)
+  const url = thumbnailUrl(photo)
   let image = thumbnails.get(url)
   if (!image || (image.complete && !image.naturalWidth)) {
     image = loadImage(url, priority)
@@ -107,45 +113,42 @@ function sizeViewer(image: HTMLImageElement) {
 }
 
 function displayPhoto(image: HTMLImageElement) {
-  if (viewer.open && visibleIndex !== index && !image.hidden) sizeViewer(image)
+  const current = byId('cover-photo')
+  if (viewer.open && !image.hidden && (visibleIndex !== index || current.hidden)) sizeViewer(image)
   visibleIndex = index
   image.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
   image.classList.toggle('is-portrait', image.naturalHeight > image.naturalWidth)
-  byId('cover-photo').replaceWith(image)
+  if (current !== image) current.replaceWith(image)
+  opener.disabled = false
   missing.hidden = !image.hidden
   counter.textContent = `${index + 1}/${photos.length}`
+}
+
+function cancelPhoto() {
+  // Only the original belongs to this request. A thumbnail may be reused by the card.
+  pendingPhoto?.original?.removeAttribute('src')
+  pendingPhoto = undefined
   counter.removeAttribute('aria-busy')
+  frame.removeAttribute('aria-busy')
 }
 
 async function showPhoto(position: number) {
+  cancelPhoto()
   index = (position + photos.length) % photos.length
-  // Keep the visible photo and its number together until the next frame is ready.
-  pendingPhoto?.removeAttribute('src')
-  pendingPhoto = undefined
   const photo = photos[index]
-  const url = viewer.open ? photo.url : photo.displayUrl ?? photo.url
-  // Enlarge the photo that was tapped, keeping its decoded pixels until the original arrives.
   const current = byId<HTMLImageElement>('cover-photo')
   const keep = viewer.open && visibleIndex === index && !current.hidden
-  if (keep) {
-    counter.removeAttribute('aria-busy')
-    if (current.getAttribute('src') === url) return
-  } else {
-    counter.setAttribute('aria-busy', 'true')
-  }
-  const thumb = keep ? undefined : thumbnailFor(photo)
-  let next = prefetched
-  prefetched = undefined
-  if (next?.getAttribute('src') !== url) {
-    next?.removeAttribute('src')
-    next = loadImage(url, 'high')
-  }
-  next.fetchPriority = 'high'
-  pendingPhoto = next
-  // Either image may arrive first. A late thumbnail must never replace a
-  // sharper image or a newer selection, even after wrapping around the carousel.
+  if (keep && current.getAttribute('src') === photo.url) return
+
+  const busy = viewer.open ? frame : counter
+  busy.setAttribute('aria-busy', 'true')
+  const request = { original: viewer.open ? loadImage(photo.url, 'high') : undefined }
+  pendingPhoto = request
+  const next = request.original ?? thumbnailFor(photo)
+  const thumb = viewer.open && !keep ? thumbnailFor(photo) : undefined
+  // The preview may finish after the original, or after the user has moved on.
   const preview = thumb?.decode().then(() => {
-    if (pendingPhoto !== next) return
+    if (pendingPhoto !== request) return
     thumb.hidden = false
     displayPhoto(thumb)
   }, () => {})
@@ -153,19 +156,14 @@ async function showPhoto(position: number) {
     await next.decode()
     next.hidden = false
   } catch {
-    if (pendingPhoto !== next) return
+    if (pendingPhoto !== request) return
     await preview
     next.hidden = true
   }
-  if (pendingPhoto !== next) return
+  if (pendingPhoto !== request) return
   pendingPhoto = undefined
+  busy.removeAttribute('aria-busy')
   if (!next.hidden || (!keep && byId('cover-photo') !== thumb)) displayPhoto(next)
-
-  // Only warm the next album slide, after the current one is ready.
-  const following = photos[index + 1]?.displayUrl
-  if (!viewer.open && following && !connection?.saveData) {
-    prefetched = loadImage(following, 'low')
-  }
 }
 
 byId('photo-prev').onclick = () => showPhoto(index - 1)
@@ -199,25 +197,37 @@ for (const area of [media, viewer]) {
 
 function closeViewer() {
   if (!viewer.open) return
-  opener.replaceChildren(byId('cover-photo'))
-  songBadge.before(missing, controls)
+  cancelPhoto()
+  index = visibleIndex
+  const thumbnail = thumbnails.get(thumbnailUrl(photos[index]))
+  if (thumbnail?.naturalWidth && thumbnail.complete) {
+    thumbnail.hidden = false
+    displayPhoto(thumbnail)
+  }
+  missing.textContent = 'Открыть фото'
+  opener.replaceChildren(byId('cover-photo'), missing)
+  songBadge.before(controls)
   viewer.close()
 }
 
 export function enablePhotoViewer() {
-  opener.append(photoTemplate)
+  missing.textContent = 'Открыть фото'
+  opener.append(photoTemplate, missing)
   opener.hidden = false
   opener.onclick = event => {
     const photo = byId<HTMLImageElement>('cover-photo')
-    if (photo.hidden || (event.detail && swiped)) return
+    if (event.detail && swiped) return
     opener.focus({ preventScroll: true })
-    // Keep the card visible behind the blurred backdrop while the carousel moves into the dialog.
-    const snapshot = photo.cloneNode() as HTMLImageElement
-    snapshot.removeAttribute('id')
-    snapshot.alt = ''
-    opener.replaceChildren(snapshot)
-    sizeViewer(photo)
-    byId('viewer-frame').append(photo, missing, controls)
+    if (!photo.hidden) sizeViewer(photo)
+    // Only clone a thumbnail for the blurred backdrop. Cloning an original can fetch it again.
+    if (!photo.hidden && photo.getAttribute('src') !== photos[visibleIndex].url) {
+      const snapshot = photo.cloneNode() as HTMLImageElement
+      snapshot.removeAttribute('id')
+      snapshot.alt = ''
+      opener.replaceChildren(snapshot)
+    }
+    missing.textContent = 'Фото недоступно'
+    frame.append(photo, missing, controls)
     viewer.showModal()
     showPhoto(visibleIndex)
   }
@@ -270,14 +280,11 @@ export function stopCard() {
   closeViewer()
   photos = []
   swipe = undefined
-  pendingPhoto?.removeAttribute('src')
-  pendingPhoto = undefined
-  prefetched?.removeAttribute('src')
-  prefetched = undefined
+  cancelPhoto()
+  opener.disabled = true
   photoTemplate.hidden = missing.hidden = true
   byId('cover-photo').replaceWith(photoTemplate)
   controls.hidden = true
-  counter.removeAttribute('aria-busy')
   songBadge.hidden = audioBadge.hidden = true
   songBadge.removeAttribute('href')
   voice.clear()
@@ -290,7 +297,7 @@ export function renderCard(story: Story) {
   photos = story.photos?.length ? story.photos : [story.photo]
   controls.hidden = photos.length < 2
   counter.textContent = `1/${photos.length}`
-  if (!connection?.saveData) {
+  if (!opener.hidden && !connection?.saveData) {
     for (let i = 0; i < photos.length; i++) {
       thumbnailFor(photos[i], i < 2 || i === photos.length - 1 ? 'high' : 'low')
     }
