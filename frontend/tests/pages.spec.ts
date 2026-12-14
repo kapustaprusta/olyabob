@@ -822,6 +822,7 @@ test('фото увеличивается на размытом фоне, пос
   await expect(cover).toHaveAttribute('src', '/slide/2')
   const cardPhoto = (await cover.boundingBox())!
   const cardCounter = await counterStyle()
+  const cardBorder = await cover.evaluate(el => getComputedStyle(el).boxShadow)
   await cover.click()
 
   const viewer = page.getByRole('dialog')
@@ -831,13 +832,19 @@ test('фото увеличивается на размытом фоне, пос
   await expect(image).toHaveCSS('object-fit', 'contain')
   expect(await viewer.boundingBox()).toEqual({ x: 0, y: 0, ...viewport })
   await expect(viewer).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  const filter = await viewer.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter)
-  expect(filter).toMatch(/blur\([1-9]\d*px\)/)
+  await expect(page.locator('body')).toHaveCSS('filter', /blur\([1-9]\d*px\)/)
   const { x, y, width, height } = (await image.boundingBox())!
   expect(width).toBeGreaterThan(cardPhoto.width)
   expect(height).toBeGreaterThan(cardPhoto.height)
   expect(Math.min(x, y, viewport.width - x - width, viewport.height - y - height)).toBeGreaterThan(0)
   expect(await counterStyle()).toEqual(cardCounter)
+  expect(await image.evaluate(el => getComputedStyle(el).boxShadow)).toContain(cardBorder)
+  const arrows = viewer.locator('.photo-arrows svg')
+  await expect(arrows).toHaveCount(2)
+  for (const arrow of await arrows.all()) {
+    await expect(arrow).toHaveCSS('width', '24px')
+    await expect(arrow).toHaveCSS('height', '24px')
+  }
 
   async function checkControls(aspectRatio: number) {
     const [frame, counter, prev, next] = await viewer.evaluate(el =>
@@ -870,6 +877,7 @@ test('фото увеличивается на размытом фоне, пос
   await expect(viewer.getByRole('status')).toHaveText('3/3')
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
+  await expect(page.locator('body')).toHaveCSS('filter', 'none')
   await expect(cover).toHaveAttribute('src', /\/3$/)
   await expect(page.locator('#photo-position')).toHaveText('3/3')
 })
