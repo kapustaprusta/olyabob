@@ -190,11 +190,57 @@ test('можно выбрать несколько фото, удалить од
   await expect(page.locator('#photo-position')).toHaveText('2 / 2')
   await page.locator('#add-story').click()
   await expect(page.locator('#confirmation-photo')).toHaveAttribute('src', first!)
+  await expect(page.locator('#confirmation-photo')).toHaveCSS('object-fit', 'contain')
   await page.locator('#confirmation-photo').evaluate((img: HTMLImageElement) => img.decode())
   await expect(page.locator('#photo-list img')).toHaveCount(0)
   expect(await page.evaluate(url => fetch(url).then(() => true, () => false), last!)).toBe(false)
   expect(uploaded.map(file => file.name)).toEqual(['photo.jpg', 'cake.jpg'])
   expect(Buffer.from(await uploaded[1].arrayBuffer()).equals(readFileSync(cake))).toBe(true)
+})
+
+test('предпросмотр и история показывают весь кадр при смене пропорций фото', async ({ page }) => {
+  await page.goto('/add/demo')
+  const photos = await page.evaluate(() => [[3024, 1964], [900, 2000]].map(([width, height]) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')!
+    ctx.lineWidth = 40
+    ctx.strokeRect(0, 0, width, height)
+    return { width, height, url: canvas.toDataURL() }
+  }))
+
+  async function checkPhoto(index: number) {
+    const image = page.locator('#cover-photo')
+    await expect(image).toBeVisible()
+    const size = await image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode()
+      return [img.naturalWidth, img.naturalHeight]
+    })
+    expect(size).toEqual([photos[index].width, photos[index].height])
+    await expect(image).toHaveCSS('object-fit', 'contain')
+  }
+
+  for (const [key, value] of Object.entries(fields)) await page.locator('#' + key).fill(value)
+  await page.locator('#photo-file').setInputFiles(photos.map(({ url }, i) => ({
+    name: i + '.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64'),
+  })))
+  await page.locator('#preview-button').click()
+  await checkPhoto(0)
+  await page.locator('#photo-next').click()
+  await checkPhoto(1)
+
+  const story = { ...fields, palette: 2, photo: photos[0], audio: { kind: 'song', url: 'https://example.com/song' } }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({
+    json: [{ ...story, id: '1', photos }, { ...story, id: '2' }],
+  }))
+  await page.goto('/album/olya#story/1')
+  await checkPhoto(0)
+  await page.locator('#photo-next').click()
+  await checkPhoto(1)
+  await page.goto('/album/olya#story/2')
+  await expect(page.locator('#photo-controls')).toBeHidden()
+  await checkPhoto(0)
 })
 
 test('в истории от одной до десяти фотографий', async ({ page }) => {

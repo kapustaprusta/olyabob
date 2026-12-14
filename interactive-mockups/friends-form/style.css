@@ -164,12 +164,15 @@ audio { display: block; width: 100%; margin-top: 8px }
   top: 14.2857%;
   width: 73.3333%;
   height: 75.2381%;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--paper);
+  padding: 2px;
   border-radius: 6px;
   box-shadow: 0 0 0 5px var(--paper);
   transform: rotate(2deg);
   transform-origin: top left;
 }
+.cover-media:has(.cover-badge:not([hidden])) #cover-photo { padding-bottom: 9cqw }
 .star {
   position: absolute;
   background: #ffe46a;
@@ -177,9 +180,9 @@ audio { display: block; width: 100%; margin-top: 8px }
   clip-path: polygon(50% 0, 61% 36%, 100% 36%, 69% 59%, 81% 96%, 50% 73%, 19% 96%, 31% 59%, 0 36%, 39% 36%);
   transform-origin: top left;
 }
-.star-left { left: 15.8974%; top: 61.1905%; width: 7.9487%; transform: rotate(12deg) }
-.star-small { left: 20.5128%; top: 70.2381%; width: 3.8462%; transform: rotate(-12deg) }
-.star-right { left: 85.3846%; top: 21.6667%; width: 4.1026%; transform: rotate(7deg) }
+.star-left { left: 16%; top: 6%; width: 7.9487%; transform: rotate(12deg) }
+.star-small { left: 24%; top: 10%; width: 3.8462%; transform: rotate(-12deg) }
+.star-right { left: 85%; top: 7%; width: 4.1026%; transform: rotate(7deg) }
 .photo-unavailable {
   position: absolute;
   inset: 45% 20% 30% 26%;
@@ -248,7 +251,7 @@ audio { display: block; width: 100%; margin-top: 8px }
 .cover-badge {
   position: absolute;
   left: 52.5641%;
-  top: 81.4286%;
+  top: 84%;
   width: 40.5128%;
   height: 11.6667%;
   display: flex;
@@ -318,7 +321,7 @@ audio { display: block; width: 100%; margin-top: 8px }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
 #confirmation figure { margin: 103px 0 0 }
-#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: cover; border-radius: 4px }
+#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
 #confirmation figcaption { margin-top: 13px }
 #confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
 #confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }
