@@ -183,6 +183,8 @@ Caddy перенаправляет HTTP на HTTPS, сохраняет серт�
 
 В [interactive-mockups/](./interactive-mockups/) лежат готовые HTML-файлы, исходники макетов и скрипт запуска локального сервера. Прототип использует HTML, CSS и JavaScript в браузере, Python 3 и SQLite на Mac.
 
+В [docs/design/](./docs/design/) собраны варианты оформления альбома, карточек, обложек и плеера. Попробовать разные подписи на обложке можно в [отдельном прототипе](./interactive-mockups/cover-caption/index.html).
+
 ### Демоверсия альбома
 
 Скачай [album.html](./interactive-mockups/album.html) и открой его в браузере. У Лизы в истории есть карусель и песня Heavy Wave, у Маши — синтезированное голосовое сообщение, у Коли — альбом DIVA.
