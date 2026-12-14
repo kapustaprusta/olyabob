@@ -2,14 +2,17 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"image/jpeg"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/kapustaprusta/olyabob/backend/internal/testutil"
 	"github.com/stretchr/testify/require"
@@ -39,6 +42,8 @@ func TestAccess(t *testing.T) {
 		{open, "GET", "/api/album/write/stories", 404},
 		{open, "GET", "/api/album/write/stories/id/photo", 404},
 		{open, "GET", "/api/album/write/stories/id/photo-2", 404},
+		{open, "GET", "/api/album/write/stories/id/photo?size=thumb", 404},
+		{open, "GET", "/api/album/write/stories/id/photo-2?size=card", 404},
 		{open, "GET", "/api/album/write/stories/id/voice", 404},
 		{open, "HEAD", "/api/album/write/stories/id/voice", 404},
 		{open, "GET", "/api/add/write/song?url=https://example.com/song", 404},
@@ -231,4 +236,56 @@ func TestStoryPhotosPostgres(t *testing.T) {
 	for _, kind := range []string{"photo-0", "photo-1", "photo-02", "photo-4", "photo-9999", "voice"} {
 		require.Equal(t, 404, get(base+kind).Code)
 	}
+}
+
+func TestAlbumPreviewsPostgres(t *testing.T) {
+	svc, _ := testutil.Album(t)
+	h, err := New(svc, "write", "read")
+	require.NoError(t, err)
+	get := func(path string) *httptest.ResponseRecorder {
+		return call(h, httptest.NewRequest("GET", path, nil))
+	}
+	const album = "/api/album/read/stories"
+	photo, err := os.ReadFile("../../../interactive-mockups/album/assets/cake.jpg")
+	require.NoError(t, err)
+	require.Equal(t, 201, call(h, upload(t, 1, nil, photo, nil)).Code)
+	var cards []card
+	require.NoError(t, json.Unmarshal(get(album).Body.Bytes(), &cards))
+	require.Len(t, cards, 1)
+	first := cards[0].Photo
+	require.Equal(t, first["url"]+"?size=thumb", first["thumbnailUrl"])
+	require.Equal(t, first["url"]+"?size=card", first["displayUrl"])
+	require.Equal(t, photo, get(first["thumbnailUrl"]).Body.Bytes())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.RunPhotoPreviews(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+	check := func(path string, long int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			w := get(path)
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(w.Body.Bytes()))
+			return err == nil && w.Code == 200 && max(cfg.Width, cfg.Height) == long &&
+				w.Body.Len() < len(photo) && w.Header().Get("Cache-Control") == "no-store"
+		}, 5*time.Second, 25*time.Millisecond)
+	}
+	check(first["thumbnailUrl"], 480)
+	check(first["displayUrl"], 1200)
+	require.Equal(t, photo, get(first["url"]).Body.Bytes())
+	require.Equal(t, photo, get(first["url"]+"?size=unknown").Body.Bytes())
+	require.Equal(t, 404, get(first["url"]+".thumb.jpg").Code)
+
+	gif := []byte("GIF89a original")
+	require.Equal(t, 201, call(h, upload(t, 2, nil, gif, nil, photo)).Code)
+	require.NoError(t, json.Unmarshal(get(album).Body.Bytes(), &cards))
+	require.Len(t, cards, 2)
+	second := cards[1].Photos[1]
+	require.NotContains(t, second, "thumbnailUrl")
+	check(second["displayUrl"], 1200)
+	require.Equal(t, photo, get(second["url"]).Body.Bytes())
+	require.Equal(t, gif, get(cards[1].Photo["thumbnailUrl"]).Body.Bytes())
 }

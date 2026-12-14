@@ -24,7 +24,7 @@ type store interface {
 	Preview(context.Context) (int, error)
 	Submit(context.Context, story.Upload) (story.Receipt, bool, error)
 	ListStories(context.Context) ([]db.ListStoriesRow, error)
-	OpenMedia(context.Context, string, string) (*os.File, string, error)
+	OpenMedia(context.Context, string, string, string) (*os.File, string, error)
 }
 
 type server struct{ store store }
@@ -196,7 +196,11 @@ func (s server) list(w http.ResponseWriter, r *http.Request) {
 			Sender: row.Sender, Recipient: row.Recipient, Title: row.Title, Message: row.Message,
 			Photos: make([]map[string]string, row.PhotoCount)}
 		for i := range c.Photos {
-			c.Photos[i] = map[string]string{"url": path + "/" + story.PhotoName(i)}
+			original := path + "/" + story.PhotoName(i)
+			c.Photos[i] = map[string]string{"url": original, "displayUrl": original + "?size=card"}
+			if i == 0 {
+				c.Photos[i]["thumbnailUrl"] = original + "?size=thumb"
+			}
 		}
 		c.Photo = c.Photos[0]
 		if row.SongUrl.Valid {
@@ -212,7 +216,7 @@ func (s server) list(w http.ResponseWriter, r *http.Request) {
 func (s server) media(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	file, mime, err := s.store.OpenMedia(ctx, r.PathValue("id"), r.PathValue("kind"))
+	file, mime, err := s.store.OpenMedia(ctx, r.PathValue("id"), r.PathValue("kind"), r.URL.Query().Get("size"))
 	if errors.Is(err, fs.ErrNotExist) {
 		w.WriteHeader(http.StatusNotFound)
 		return

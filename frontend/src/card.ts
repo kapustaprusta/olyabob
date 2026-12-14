@@ -6,14 +6,15 @@ import './card.css'
 
 export type Song = { kind: 'song', url: string, title?: string, artist?: string }
 export type Voice = { kind: 'voice', url: string, duration: number, wave?: string }
+type Photo = { url: string, thumbnailUrl?: string, displayUrl?: string }
 export type Story = {
   palette: number
   sender: string
   recipient: string
   title: string
   message: string
-  photo: { url: string }
-  photos?: { url: string }[]
+  photo: Photo
+  photos?: Photo[]
   audio: Song | Voice | null
 }
 
@@ -58,17 +59,33 @@ const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
 const controls = byId('photo-controls')
 const counter = byId('photo-position')
 let pendingPhoto: HTMLImageElement | undefined
-let photos: { url: string }[] = []
+let prefetched: HTMLImageElement | undefined
+let photos: Photo[] = []
 let index = 0
 let swipe: PointerEvent | undefined
+
+function displayPhoto(image: HTMLImageElement, portrait: boolean) {
+  image.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
+  image.classList.toggle('is-portrait', portrait)
+  byId('cover-photo').replaceWith(image)
+  missing.hidden = !image.hidden
+  counter.textContent = `${index + 1}/${photos.length}`
+}
 
 async function showPhoto(position: number) {
   index = (position + photos.length) % photos.length
   // Keep the displayed frame intact until the latest selection is ready to paint.
   pendingPhoto?.removeAttribute('src')
-  const next = photoTemplate.cloneNode() as HTMLImageElement
+  const url = photos[index].displayUrl ?? photos[index].url
+  let next = prefetched
+  prefetched = undefined
+  if (next?.getAttribute('src') !== url) {
+    next?.removeAttribute('src')
+    next = photoTemplate.cloneNode() as HTMLImageElement
+    next.src = url
+  }
+  next.fetchPriority = 'high'
   pendingPhoto = next
-  next.src = photos[index].url
   try {
     await next.decode()
     next.hidden = false
@@ -77,11 +94,16 @@ async function showPhoto(position: number) {
   }
   if (pendingPhoto !== next) return
   pendingPhoto = undefined
-  next.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
-  next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth)
-  byId('cover-photo').replaceWith(next)
-  missing.hidden = !next.hidden
-  counter.textContent = `${index + 1}/${photos.length}`
+  displayPhoto(next, next.naturalHeight > next.naturalWidth)
+
+  // Only warm the next album slide, after the current one is ready.
+  const following = photos[index + 1]?.displayUrl
+  const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
+  if (following && !connection?.saveData) {
+    prefetched = photoTemplate.cloneNode() as HTMLImageElement
+    prefetched.fetchPriority = 'low'
+    prefetched.src = following
+  }
 }
 
 byId('photo-prev').onclick = () => showPhoto(index - 1)
@@ -140,6 +162,8 @@ export function stopCard() {
   swipe = undefined
   pendingPhoto?.removeAttribute('src')
   pendingPhoto = undefined
+  prefetched?.removeAttribute('src')
+  prefetched = undefined
   photoTemplate.hidden = missing.hidden = true
   byId('cover-photo').replaceWith(photoTemplate)
   controls.hidden = true
@@ -149,12 +173,18 @@ export function stopCard() {
   status.textContent = ''
 }
 
-export function renderCard(story: Story) {
+export function renderCard(story: Story, thumbnail?: HTMLImageElement) {
   stopCard()
   applyPalette(byId('preview'), story.palette)
   photos = story.photos?.length ? story.photos : [story.photo]
   controls.hidden = photos.length < 2
   counter.textContent = `1/${photos.length}`
+  if (thumbnail?.naturalWidth && thumbnail.getAttribute('src') === photos[0].thumbnailUrl) {
+    const preview = photoTemplate.cloneNode() as HTMLImageElement
+    preview.src = thumbnail.src
+    preview.hidden = false
+    displayPhoto(preview, thumbnail.naturalHeight > thumbnail.naturalWidth)
+  }
   showPhoto(0)
   caption.textContent = story.recipient + ' ' + signature(story.sender)
   byId('card-title').textContent = story.title

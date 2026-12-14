@@ -534,6 +534,41 @@ test('пустой альбом не содержит демоисторий', a
   await expect(page.locator('#story-list li')).toHaveCount(0)
 })
 
+test('список запрашивает миниатюру, карточка сохраняет её до загрузки фото и готовит следующий кадр', async ({ page }) => {
+  const photos = [
+    { url: '/full/1', thumbnailUrl: '/small/1', displayUrl: '/slide/1' },
+    { url: '/full/2', displayUrl: '/slide/2' },
+    { url: '/full/3', displayUrl: '/slide/3' },
+  ]
+  const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  const requests: string[] = []
+  let release!: () => void
+  const first = new Promise<void>(resolve => { release = resolve })
+  await page.route(/\/(small|slide|full)\/\d$/, async route => {
+    const path = new URL(route.request().url()).pathname
+    requests.push(path)
+    if (path === '/slide/1') await first
+    await route.fulfill({ path: path === '/slide/2' ? train : cake })
+  })
+
+  await page.goto('/album/olya#stories')
+  const row = page.locator('#story-list a')
+  await expect.poll(() => row.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  expect(requests).toEqual(['/small/1'])
+  await row.click()
+  const cover = page.locator('#cover-photo')
+  await expect(cover).toHaveAttribute('src', /\/small\/1$/)
+  await expect(cover).toHaveCSS('object-fit', 'cover')
+  await expect.poll(() => requests).toEqual(['/small/1', '/slide/1'])
+  release()
+  await expect(cover).toHaveAttribute('src', '/slide/1')
+  await expect.poll(() => requests).toEqual(['/small/1', '/slide/1', '/slide/2'])
+  await page.locator('#photo-next').click()
+  await expect(cover).toHaveAttribute('src', '/slide/2')
+  await expect.poll(() => requests).toEqual(['/small/1', '/slide/1', '/slide/2', '/slide/3'])
+})
+
 test('пока загружается следующее фото, вертикальный снимок сохраняет масштаб и номер', async ({ page }) => {
   const photos = [{ url: '/cake' }, { url: '/train' }]
   const story = {

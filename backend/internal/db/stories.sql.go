@@ -126,6 +126,37 @@ func (q *Queries) NextStoryNumber(ctx context.Context) (int64, error) {
 	return next_number, err
 }
 
+const photosAfter = `-- name: PhotosAfter :many
+SELECT story_number, photo_path, extra_photo_paths
+FROM stories WHERE story_number > $1 ORDER BY story_number
+`
+
+type PhotosAfterRow struct {
+	StoryNumber     int64
+	PhotoPath       string
+	ExtraPhotoPaths []string
+}
+
+func (q *Queries) PhotosAfter(ctx context.Context, storyNumber int64) ([]PhotosAfterRow, error) {
+	rows, err := q.db.Query(ctx, photosAfter, storyNumber)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PhotosAfterRow
+	for rows.Next() {
+		var i PhotosAfterRow
+		if err := rows.Scan(&i.StoryNumber, &i.PhotoPath, &i.ExtraPhotoPaths); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setExtraPhotos = `-- name: SetExtraPhotos :exec
 UPDATE stories SET extra_photo_paths = $2 WHERE id = $1
 `

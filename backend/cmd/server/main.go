@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -59,21 +60,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var workers sync.WaitGroup
+	defer func() {
+		stop()
+		workers.Wait()
+	}()
+	workers.Go(func() { stories.RunPhotoPreviews(ctx) })
 	if token := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")); token != "" {
 		inviteKey, err := telegramInviteKey(addKey, albumKey, os.Getenv("TELEGRAM_INVITE_KEY"))
 		if err != nil {
 			return err
 		}
-		stopped := make(chan struct{})
-		go func() {
-			defer close(stopped)
+		workers.Go(func() {
 			slog.Info("starting Telegram bot")
 			telegram.Run(ctx, token, inviteKey, stories)
-		}()
-		defer func() {
-			stop()
-			<-stopped
-		}()
+		})
 	}
 
 	addr := os.Getenv("HTTP_ADDR")

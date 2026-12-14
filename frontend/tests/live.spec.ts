@@ -65,8 +65,12 @@ test('две формы открыты вместе, в альбоме оста�
   const image = album.locator('#cover-photo')
   async function checkPhoto(path: string) {
     await expect(image).toBeVisible()
-    const response = await album.request.get((await image.getAttribute('src'))!)
+    await expect(image).toHaveAttribute('src', /\?size=card$/)
+    const displayed = new URL((await image.getAttribute('src'))!, baseURL)
+    const response = await album.request.get(displayed.pathname)
     expect((await response.body()).equals(readFileSync(path))).toBe(true)
+    // A just-submitted story may still be serving its original while the worker runs.
+    expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
   }
   await checkPhoto(photo)
   await album.getByRole('button', { name: 'Воспроизвести голосовушку' }).click()

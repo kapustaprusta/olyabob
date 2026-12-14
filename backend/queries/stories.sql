@@ -24,3 +24,7 @@ ORDER BY story_number;
 
 -- name: StoryFiles :one
 SELECT photo_path, extra_photo_paths, voice_path FROM stories WHERE id = $1;
+
+-- name: PhotosAfter :many
+SELECT story_number, photo_path, extra_photo_paths
+FROM stories WHERE story_number > $1 ORDER BY story_number;

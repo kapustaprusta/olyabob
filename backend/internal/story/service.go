@@ -22,12 +22,13 @@ import (
 
 type Service struct {
 	*db.Queries
-	pool  *pgxpool.Pool
-	media *os.Root
+	pool          *pgxpool.Pool
+	media         *os.Root
+	photosChanged chan struct{}
 }
 
 func New(pool *pgxpool.Pool, media *os.Root) *Service {
-	return &Service{Queries: db.New(pool), pool: pool, media: media}
+	return &Service{Queries: db.New(pool), pool: pool, media: media, photosChanged: make(chan struct{}, 1)}
 }
 
 type Receipt struct {
@@ -140,6 +141,13 @@ func (s *Service) Submit(ctx context.Context, upload Upload) (Receipt, bool, err
 	// In that case preserve its files, even if the client must retry.
 	err = tx.Commit(ctx)
 	keep = !errors.Is(err, pgx.ErrTxCommitRollback)
+	if err == nil {
+		// One outstanding notification covers all newly committed stories.
+		select {
+		case s.photosChanged <- struct{}{}:
+		default:
+		}
+	}
 	return receipt, err == nil, err
 }
 
@@ -172,7 +180,7 @@ func (s *Service) saveFile(path string, open Attachment, voice bool, signature i
 	return err
 }
 
-func (s *Service) OpenMedia(ctx context.Context, rawID, kind string) (*os.File, string, error) {
+func (s *Service) OpenMedia(ctx context.Context, rawID, kind, size string) (*os.File, string, error) {
 	var id pgtype.UUID
 	if id.Scan(rawID) != nil || id.String() != rawID {
 		return nil, "", fs.ErrNotExist
@@ -209,6 +217,13 @@ func (s *Service) OpenMedia(ctx context.Context, rawID, kind string) (*os.File, 
 	if err != nil {
 		f.Close()
 		return nil, "", err
+	}
+	// Only serve completed previews of an existing, authorized photo.
+	if mime == "image/jpeg" && (size == "card" || size == "thumb" && kind == "photo") {
+		if preview, err := s.media.Open(path + "." + size + ".jpg"); err == nil {
+			f.Close()
+			return preview, mime, nil
+		}
 	}
 	return f, mime, nil
 }
