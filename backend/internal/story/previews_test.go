@@ -21,7 +21,7 @@ func TestPreparePhotoOrientation(t *testing.T) {
 		"\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00")
 	original := bytes.Join([][]byte{src[:2], exif, src[2:]}, nil)
 	require.NoError(t, media.WriteFile("photo", original, 0600))
-	require.NoError(t, s.preparePhoto("photo", true))
+	require.NoError(t, s.preparePhoto("photo"))
 	for name, width := range map[string]int{"photo.card.jpg": 1200, "photo.thumb.jpg": 480} {
 		data, err := media.ReadFile(name)
 		require.NoError(t, err)

@@ -219,10 +219,10 @@ func (s *Service) OpenMedia(ctx context.Context, rawID, kind, size string) (*os.
 		return nil, "", err
 	}
 	// Only serve completed previews of an existing, authorized photo.
-	if mime == "image/jpeg" && (size == "card" || size == "thumb" && kind == "photo") {
+	if kind != "voice" && (size == "card" || size == "thumb") {
 		if preview, err := s.media.Open(path + "." + size + ".jpg"); err == nil {
 			f.Close()
-			return preview, mime, nil
+			return preview, "image/jpeg", nil
 		}
 	}
 	return f, mime, nil

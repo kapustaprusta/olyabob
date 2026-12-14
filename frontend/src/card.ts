@@ -58,15 +58,35 @@ const photoTemplate = byId<HTMLImageElement>('cover-photo')
 const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
 const controls = byId('photo-controls')
 const counter = byId('photo-position')
+const thumbnails = new Map<number, HTMLImageElement>()
+const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
 let pendingPhoto: HTMLImageElement | undefined
 let prefetched: HTMLImageElement | undefined
 let photos: Photo[] = []
 let index = 0
 let swipe: PointerEvent | undefined
 
-function displayPhoto(image: HTMLImageElement, portrait: boolean) {
+function loadImage(url: string, priority: 'high' | 'low') {
+  const image = photoTemplate.cloneNode() as HTMLImageElement
+  image.fetchPriority = priority
+  image.src = url
+  return image
+}
+
+function thumbnailFor(position: number) {
+  const url = photos[position].thumbnailUrl
+  if (!url) return
+  let image = thumbnails.get(position)
+  if (!image) {
+    image = loadImage(url, position === index ? 'high' : 'low')
+    thumbnails.set(position, image)
+  }
+  return image
+}
+
+function displayPhoto(image: HTMLImageElement) {
   image.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
-  image.classList.toggle('is-portrait', portrait)
+  image.classList.toggle('is-portrait', image.naturalHeight > image.naturalWidth)
   byId('cover-photo').replaceWith(image)
   missing.hidden = !image.hidden
   counter.textContent = `${index + 1}/${photos.length}`
@@ -76,33 +96,43 @@ async function showPhoto(position: number) {
   index = (position + photos.length) % photos.length
   // Keep the displayed frame intact until the latest selection is ready to paint.
   pendingPhoto?.removeAttribute('src')
+  const thumb = thumbnailFor(index)
+  if (thumb) {
+    thumb.fetchPriority = 'high'
+    counter.textContent = `${index + 1}/${photos.length}`
+  }
   const url = photos[index].displayUrl ?? photos[index].url
   let next = prefetched
   prefetched = undefined
   if (next?.getAttribute('src') !== url) {
     next?.removeAttribute('src')
-    next = photoTemplate.cloneNode() as HTMLImageElement
-    next.src = url
+    next = loadImage(url, 'high')
   }
   next.fetchPriority = 'high'
   pendingPhoto = next
+  // Either image may arrive first. A late thumbnail must never replace a
+  // sharper image or a newer selection, even after wrapping around the carousel.
+  const preview = thumb?.decode().then(() => {
+    if (pendingPhoto !== next) return
+    thumb.hidden = false
+    displayPhoto(thumb)
+  }, () => {})
   try {
     await next.decode()
     next.hidden = false
   } catch {
+    if (pendingPhoto !== next) return
+    await preview
     next.hidden = true
   }
   if (pendingPhoto !== next) return
   pendingPhoto = undefined
-  displayPhoto(next, next.naturalHeight > next.naturalWidth)
+  if (!next.hidden || byId('cover-photo') !== thumb) displayPhoto(next)
 
   // Only warm the next album slide, after the current one is ready.
   const following = photos[index + 1]?.displayUrl
-  const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
   if (following && !connection?.saveData) {
-    prefetched = photoTemplate.cloneNode() as HTMLImageElement
-    prefetched.fetchPriority = 'low'
-    prefetched.src = following
+    prefetched = loadImage(following, 'low')
   }
 }
 
@@ -166,6 +196,8 @@ export function stopCard() {
   prefetched = undefined
   photoTemplate.hidden = missing.hidden = true
   byId('cover-photo').replaceWith(photoTemplate)
+  for (const image of thumbnails.values()) image.removeAttribute('src')
+  thumbnails.clear()
   controls.hidden = true
   songBadge.hidden = audioBadge.hidden = true
   songBadge.removeAttribute('href')
@@ -173,19 +205,16 @@ export function stopCard() {
   status.textContent = ''
 }
 
-export function renderCard(story: Story, thumbnail?: HTMLImageElement) {
+export function renderCard(story: Story) {
   stopCard()
   applyPalette(byId('preview'), story.palette)
   photos = story.photos?.length ? story.photos : [story.photo]
   controls.hidden = photos.length < 2
   counter.textContent = `1/${photos.length}`
-  if (thumbnail?.naturalWidth && thumbnail.getAttribute('src') === photos[0].thumbnailUrl) {
-    const preview = photoTemplate.cloneNode() as HTMLImageElement
-    preview.src = thumbnail.src
-    preview.hidden = false
-    displayPhoto(preview, thumbnail.naturalHeight > thumbnail.naturalWidth)
-  }
   showPhoto(0)
+  if (!connection?.saveData) {
+    for (let i = 1; i < photos.length; i++) thumbnailFor(i)
+  }
   caption.textContent = story.recipient + ' ' + signature(story.sender)
   byId('card-title').textContent = story.title
   byId('card-message').textContent = story.message

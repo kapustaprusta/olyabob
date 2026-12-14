@@ -104,7 +104,7 @@ function openAlbum() {
     currentPage = page
     for (const section of [cover, contents, detail]) section.hidden = section !== page
     if (page === detail) {
-      renderCard(stories[index], list.children[index].querySelector('img')!)
+      renderCard(stories[index])
     } else {
       stopCard()
       position = undefined

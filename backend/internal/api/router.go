@@ -24,6 +24,7 @@ type store interface {
 	Preview(context.Context) (int, error)
 	Submit(context.Context, story.Upload) (story.Receipt, bool, error)
 	ListStories(context.Context) ([]db.ListStoriesRow, error)
+	HasThumbnail(string) bool
 	OpenMedia(context.Context, string, string, string) (*os.File, string, error)
 }
 
@@ -194,11 +195,12 @@ func (s server) list(w http.ResponseWriter, r *http.Request) {
 		c := card{
 			ID: row.ID.String(), Palette: story.Palette(row.StoryNumber),
 			Sender: row.Sender, Recipient: row.Recipient, Title: row.Title, Message: row.Message,
-			Photos: make([]map[string]string, row.PhotoCount)}
+			Photos: make([]map[string]string, 1+len(row.ExtraPhotoPaths))}
 		for i := range c.Photos {
 			original := path + "/" + story.PhotoName(i)
 			c.Photos[i] = map[string]string{"url": original, "displayUrl": original + "?size=card"}
-			if i == 0 {
+			// Don't preload a large original in place of a missing slide thumbnail.
+			if i == 0 || s.store.HasThumbnail(row.ExtraPhotoPaths[i-1]) {
 				c.Photos[i]["thumbnailUrl"] = original + "?size=thumb"
 			}
 		}

@@ -55,7 +55,7 @@ func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) error 
 
 const listStories = `-- name: ListStories :many
 SELECT id, story_number, sender, recipient, title, message, song_url, song_title, song_artist, voice_duration_ms,
-       (1 + cardinality(extra_photo_paths))::integer AS photo_count
+       extra_photo_paths
 FROM stories
 ORDER BY story_number
 `
@@ -71,7 +71,7 @@ type ListStoriesRow struct {
 	SongTitle       pgtype.Text
 	SongArtist      pgtype.Text
 	VoiceDurationMs pgtype.Int4
-	PhotoCount      int32
+	ExtraPhotoPaths []string
 }
 
 func (q *Queries) ListStories(ctx context.Context) ([]ListStoriesRow, error) {
@@ -94,7 +94,7 @@ func (q *Queries) ListStories(ctx context.Context) ([]ListStoriesRow, error) {
 			&i.SongTitle,
 			&i.SongArtist,
 			&i.VoiceDurationMs,
-			&i.PhotoCount,
+			&i.ExtraPhotoPaths,
 		); err != nil {
 			return nil, err
 		}

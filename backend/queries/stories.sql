@@ -18,7 +18,7 @@ SELECT signature, story_number FROM stories WHERE id = $1;
 
 -- name: ListStories :many
 SELECT id, story_number, sender, recipient, title, message, song_url, song_title, song_artist, voice_duration_ms,
-       (1 + cardinality(extra_photo_paths))::integer AS photo_count
+       extra_photo_paths
 FROM stories
 ORDER BY story_number;
 

@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/gif"
 	"image/jpeg"
+	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +47,7 @@ func TestAccess(t *testing.T) {
 		{open, "GET", "/api/album/write/stories/id/photo-2", 404},
 		{open, "GET", "/api/album/write/stories/id/photo?size=thumb", 404},
 		{open, "GET", "/api/album/write/stories/id/photo-2?size=card", 404},
+		{open, "GET", "/api/album/write/stories/id/photo-2?size=thumb", 404},
 		{open, "GET", "/api/album/write/stories/id/voice", 404},
 		{open, "HEAD", "/api/album/write/stories/id/voice", 404},
 		{open, "GET", "/api/add/write/song?url=https://example.com/song", 404},
@@ -279,13 +283,38 @@ func TestAlbumPreviewsPostgres(t *testing.T) {
 	require.Equal(t, photo, get(first["url"]+"?size=unknown").Body.Bytes())
 	require.Equal(t, 404, get(first["url"]+".thumb.jpg").Code)
 
-	gif := []byte("GIF89a original")
-	require.Equal(t, 201, call(h, upload(t, 2, nil, gif, nil, photo)).Code)
+	broken := []byte("GIF89a original")
+	require.Equal(t, 201, call(h, upload(t, 2, nil, broken, nil, photo, broken)).Code)
+	check(album+"/"+storyID(2)+"/photo-2?size=thumb", 480)
 	require.NoError(t, json.Unmarshal(get(album).Body.Bytes(), &cards))
 	require.Len(t, cards, 2)
 	second := cards[1].Photos[1]
-	require.NotContains(t, second, "thumbnailUrl")
+	require.Equal(t, second["url"]+"?size=thumb", second["thumbnailUrl"])
+	require.NotContains(t, cards[1].Photos[2], "thumbnailUrl")
 	check(second["displayUrl"], 1200)
 	require.Equal(t, photo, get(second["url"]).Body.Bytes())
-	require.Equal(t, gif, get(cards[1].Photo["thumbnailUrl"]).Body.Bytes())
+	require.Equal(t, broken, get(cards[1].Photo["thumbnailUrl"]).Body.Bytes())
+
+	// A new, full carousel gets a thumbnail for every slot without a restart.
+	var transparent, frame bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 48, 36))
+	require.NoError(t, png.Encode(&transparent, img))
+	require.NoError(t, gif.Encode(&frame, img, nil))
+	webp, err := os.ReadFile("../../../frontend/album/collage/portrait.webp")
+	require.NoError(t, err)
+	files := [][]byte{photo, transparent.Bytes(), webp, frame.Bytes(), photo, webp, frame.Bytes(), transparent.Bytes(), webp, photo}
+	require.Equal(t, 201, call(h, upload(t, 3, nil, files[0], nil, files[1:]...)).Code)
+	check(album+"/"+storyID(3)+"/photo-10?size=thumb", 480)
+	require.NoError(t, json.Unmarshal(get(album).Body.Bytes(), &cards))
+	require.Len(t, cards, 3)
+	require.Len(t, cards[2].Photos, len(files))
+	for i, slide := range cards[2].Photos {
+		require.Equal(t, slide["url"]+"?size=thumb", slide["thumbnailUrl"])
+		w := get(slide["thumbnailUrl"])
+		require.Equal(t, "image/jpeg", w.Header().Get("Content-Type"))
+		cfg, err := jpeg.DecodeConfig(w.Body)
+		require.NoError(t, err)
+		require.LessOrEqual(t, max(cfg.Width, cfg.Height), 480)
+		require.Equal(t, files[i], get(slide["url"]).Body.Bytes())
+	}
 }

@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"io"
 	"log/slog"
 	"time"
 
 	"github.com/disintegration/imaging"
+	_ "golang.org/x/image/webp"
 )
 
 // RunPhotoPreviews catches up at startup and after commits. Only one photo is
@@ -35,7 +38,7 @@ func (s *Service) RunPhotoPreviews(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				if err := s.preparePhoto(path, i == 0); err != nil {
+				if err := s.preparePhoto(path); err != nil {
 					slog.WarnContext(ctx, "prepare photo previews", "story", row.StoryNumber, "slide", i+1, "error", err)
 				}
 			}
@@ -49,7 +52,12 @@ func (s *Service) RunPhotoPreviews(ctx context.Context) {
 	}
 }
 
-func (s *Service) preparePhoto(path string, cover bool) error {
+func (s *Service) HasThumbnail(path string) bool {
+	_, err := s.media.Stat(path + ".thumb.jpg")
+	return err == nil
+}
+
+func (s *Service) preparePhoto(path string) error {
 	const thumbSize, cardSize = 480, 1200
 	card, thumb := path+".card.jpg", path+".thumb.jpg"
 	f, err := s.media.Open(path)
@@ -61,16 +69,15 @@ func (s *Service) preparePhoto(path string, cover bool) error {
 	if err != nil {
 		return err
 	}
-	// Keep other formats (including animation and transparency) untouched.
-	cfg, err := jpeg.DecodeConfig(io.NewSectionReader(f, 0, MaxFileSize))
+	cfg, format, err := image.DecodeConfig(io.NewSectionReader(f, 0, MaxFileSize))
 	if err != nil || int64(cfg.Width)*int64(cfg.Height) > 50_000_000 {
 		return nil
 	}
 	long := max(cfg.Width, cfg.Height)
 	_, cardErr := s.media.Stat(card)
-	_, thumbErr := s.media.Stat(thumb)
-	needCard := long > cardSize && cardErr != nil
-	needThumb := cover && long > thumbSize && thumbErr != nil
+	// Keep animation and transparency intact in the large view.
+	needCard := format == "jpeg" && long > cardSize && cardErr != nil
+	needThumb := !s.HasThumbnail(path)
 	if !needCard && !needThumb {
 		return nil
 	}
@@ -85,7 +92,16 @@ func (s *Service) preparePhoto(path string, cover bool) error {
 		}
 	}
 	if needThumb {
-		return s.savePreview(thumb, imaging.Fit(img, thumbSize, thumbSize, imaging.Linear), 80, info.Size())
+		small := imaging.Fit(img, thumbSize, thumbSize, imaging.Linear)
+		if !small.Opaque() {
+			// Match the card paper behind transparent areas in the JPEG preview.
+			paper := image.NewUniform(color.RGBA{255, 249, 237, 255})
+			background := image.NewRGBA(small.Bounds())
+			draw.Draw(background, background.Bounds(), paper, image.Point{}, draw.Src)
+			draw.Draw(background, background.Bounds(), small, image.Point{}, draw.Over)
+			return s.savePreview(thumb, background, 80, 0)
+		}
+		return s.savePreview(thumb, small, 80, 0)
 	}
 	return nil
 }
@@ -95,7 +111,7 @@ func (s *Service) savePreview(path string, img image.Image, quality int, origina
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
 		return err
 	}
-	if int64(buf.Len()) >= originalSize {
+	if originalSize > 0 && int64(buf.Len()) >= originalSize {
 		return nil
 	}
 	// Readers keep using the original until the entire copy is ready.
