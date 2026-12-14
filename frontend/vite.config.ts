@@ -4,7 +4,7 @@ export default defineConfig({
   appType: 'mpa',
   build: {
     rolldownOptions: {
-      input: ['add/index.html', 'album/index.html'],
+      input: ['index.html', 'add/index.html', 'album/index.html'],
     },
   },
   server: {
@@ -24,7 +24,6 @@ export default defineConfig({
     configureServer(server) {
       server.middlewares.use((request, _, next) => {
         const path = request.url?.split('?')[0] ?? ''
-        if (path === '/') request.url = '/add/index.html'
         const page = path.match(/^\/(add|album)(?:\/[^/]+)?\/?$/)
         if (page) request.url = `/${page[1]}/index.html`
         next()

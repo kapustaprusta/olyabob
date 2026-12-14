@@ -1,5 +1,6 @@
-:80 {
+{$SITE_ADDRESS::80} {
 	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
 
 	handle /api/* {
 		reverse_proxy backend:8080
@@ -8,10 +9,9 @@
 	handle {
 		header Referrer-Policy no-referrer
 		header X-Content-Type-Options nosniff
-		@pages path /add/* /album/*
+		@pages path / /add/* /album/*
 		header @pages Cache-Control no-store
 		root * /srv
-		redir / /add/ 302
 		rewrite /add/* /add/index.html
 		rewrite /album/* /album/index.html
 		file_server

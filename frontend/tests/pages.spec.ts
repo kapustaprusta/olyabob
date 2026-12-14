@@ -47,6 +47,19 @@ async function submitted(route: Route) {
   return response.formData()
 }
 
+test('главная остаётся на / и не раскрывает содержимое альбома', async ({ page }) => {
+  const apiRequests: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) apiRequests.push(request.url())
+  })
+  await page.goto('/')
+  await expect(page).toHaveURL('/')
+  await expect(page).toHaveTitle('olyabob.com')
+  await expect(page.getByRole('heading', { name: 'Привет!' })).toBeVisible()
+  await expect(page.locator('a, form, input')).toHaveCount(0)
+  expect(apiRequests).toEqual([])
+})
+
 test('неверная ссылка, закрытый приём, повтор после сбоя', async ({ page }) => {
   await page.goto('/add/')
   await expect(page.getByText('Ссылка недействительна.', { exact: false })).toBeVisible()
