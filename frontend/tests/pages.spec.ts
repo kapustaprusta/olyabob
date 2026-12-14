@@ -628,6 +628,39 @@ test('«Погнали!» и возврат из карточки по ссыл�
   expect(requests).toBe(4)
 })
 
+test.describe('возврат к списку поздравлений', () => {
+  test.use({ hasTouch: true })
+
+  test('рамка фокуса видна с клавиатуры и скрыта после касания', async ({ page }) => {
+    const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
+    const records = [story]
+    await page.route('**/api/album/olya/stories', route => route.fulfill({ json: records }))
+    await page.route('**/photo', route => route.fulfill({ path: photo }))
+    await page.goto('/album/olya#stories')
+    const row = page.locator('#story-list a[href="#story/1"]')
+    const back = page.getByText('К поздравлениям')
+
+    await row.tap()
+    await back.tap()
+    await expect(row).toBeFocused()
+    await expect(row).toHaveCSS('outline-style', 'none')
+
+    await row.press('Enter')
+    await expect(back).toBeVisible()
+    await back.press('Enter')
+    await expect(row).toBeFocused()
+    await expect(row).toHaveCSS('outline-style', 'solid')
+
+    await row.tap()
+    await expect(back).toBeVisible()
+    records.unshift({ ...story, id: '2' })
+    await page.goBack()
+    await expect(page.locator('#story-list a')).toHaveCount(2)
+    await expect(row).toBeFocused()
+    await expect(row).toHaveCSS('outline-style', 'none')
+  })
+})
+
 test('при возврате список доступен сразу, даже если обновление задержалось или не удалось', async ({ page }) => {
   const story = { ...fields, id: '1', palette: 0, photo: { url: '/photo' }, audio: null }
   const url = '**/api/album/olya/stories'
@@ -738,6 +771,7 @@ test('ссылки назад остаются сверху при прокру�
 
   const row = page.locator('#story-list a').nth(7)
   await waitForPage('#stories')
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await expectSeparator(false)
   await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
   const top = await page.evaluate(() => window.scrollY)
