@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -36,6 +37,14 @@ type Receipt struct {
 
 func Palette(number int64) int {
 	return int((number - 1) % paletteCount)
+}
+
+// PhotoName keeps the original URL and filename for the first slide.
+func PhotoName(index int) string {
+	if index == 0 {
+		return "photo"
+	}
+	return "photo-" + strconv.Itoa(index+1)
 }
 
 func (s *Service) Preview(ctx context.Context) (int, error) {
@@ -71,10 +80,14 @@ func (s *Service) Submit(ctx context.Context, upload Upload) (Receipt, bool, err
 	if err := json.NewEncoder(signature).Encode(p.CreateStoryParams); err != nil {
 		return Receipt{}, false, err
 	}
-	p.PhotoPath = dir + "/photo"
-	if err := s.saveFile(p.PhotoPath, upload.Photo, false, signature); err != nil {
-		return Receipt{}, false, err
+	paths := make([]string, len(upload.Photos))
+	for i, open := range upload.Photos {
+		paths[i] = dir + "/" + PhotoName(i)
+		if err := s.saveFile(paths[i], open, false, signature); err != nil {
+			return Receipt{}, false, err
+		}
 	}
+	p.PhotoPath = paths[0]
 	if p.VoiceDurationMs.Valid {
 		p.VoicePath = pgtype.Text{String: dir + "/voice", Valid: true}
 		if err := s.saveFile(p.VoicePath.String, upload.Voice, true, signature); err != nil {
@@ -115,6 +128,14 @@ func (s *Service) Submit(ctx context.Context, upload Upload) (Receipt, bool, err
 	if err := queries.CreateStory(ctx, p.CreateStoryParams); err != nil {
 		return Receipt{}, false, err
 	}
+	// Keep CreateStoryParams unchanged so retries of pre-carousel submissions
+	// produce exactly the same signature.
+	if len(paths) > 1 {
+		err := queries.SetExtraPhotos(ctx, db.SetExtraPhotosParams{ID: p.ID, ExtraPhotoPaths: paths[1:]})
+		if err != nil {
+			return Receipt{}, false, err
+		}
+	}
 	// A lost connection during COMMIT may mean the row is already visible.
 	// In that case preserve its files, even if the client must retry.
 	err = tx.Commit(ctx)
@@ -153,7 +174,7 @@ func (s *Service) saveFile(path string, open Attachment, voice bool, signature i
 
 func (s *Service) OpenMedia(ctx context.Context, rawID, kind string) (*os.File, string, error) {
 	var id pgtype.UUID
-	if id.Scan(rawID) != nil || id.String() != rawID || (kind != "photo" && kind != "voice") {
+	if id.Scan(rawID) != nil || id.String() != rawID {
 		return nil, "", fs.ErrNotExist
 	}
 	files, err := s.StoryFiles(ctx, id)
@@ -163,12 +184,22 @@ func (s *Service) OpenMedia(ctx context.Context, rawID, kind string) (*os.File, 
 	if err != nil {
 		return nil, "", err
 	}
-	path := files.PhotoPath
-	if kind == "voice" {
-		if !files.VoicePath.Valid {
-			return nil, "", fs.ErrNotExist
-		}
+	var path string
+	switch kind {
+	case "photo":
+		path = files.PhotoPath
+	case "voice":
 		path = files.VoicePath.String
+	default:
+		for i, extra := range files.ExtraPhotoPaths {
+			if kind == PhotoName(i+1) {
+				path = extra
+				break
+			}
+		}
+	}
+	if path == "" {
+		return nil, "", fs.ErrNotExist
 	}
 	f, err := s.media.Open(path)
 	if err != nil {

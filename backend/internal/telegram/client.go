@@ -32,9 +32,10 @@ type message struct {
 		ID   int64
 		Type string
 	}
-	Text  string
-	Photo []file
-	Voice *file
+	Text         string
+	MediaGroupID string `json:"media_group_id"`
+	Photo        []file
+	Voice        *file
 }
 
 type file struct {
@@ -93,6 +94,18 @@ func (c client) send(ctx context.Context, chat int64, text string, buttons ...st
 		runes = runes[n:]
 	}
 	return nil
+}
+
+// Preview the original media by ID without downloading it.
+func (c client) previewPhotos(ctx context.Context, chat int64, photos []string) error {
+	if len(photos) == 1 {
+		return c.call(ctx, "sendPhoto", map[string]any{"chat_id": chat, "photo": photos[0]}, nil)
+	}
+	media := make([]map[string]string, len(photos))
+	for i, id := range photos {
+		media[i] = map[string]string{"type": "photo", "media": id}
+	}
+	return c.call(ctx, "sendMediaGroup", map[string]any{"chat_id": chat, "media": media}, nil)
 }
 
 func (c client) attachment(ctx context.Context, id string) story.Attachment {

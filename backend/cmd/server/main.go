@@ -83,7 +83,7 @@ func run() error {
 	server := http.Server{
 		Addr:              addr,
 		Handler:           handler,
-		ReadTimeout:       2 * time.Minute,
+		ReadTimeout:       10 * time.Minute,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

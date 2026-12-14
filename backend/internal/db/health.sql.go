@@ -10,7 +10,7 @@ import (
 )
 
 const checkStories = `-- name: CheckStories :exec
-SELECT story_number, signature FROM stories LIMIT 0
+SELECT story_number, signature, extra_photo_paths FROM stories LIMIT 0
 `
 
 func (q *Queries) CheckStories(ctx context.Context) error {

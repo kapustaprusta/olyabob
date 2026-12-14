@@ -30,10 +30,13 @@ type bot struct {
 }
 
 type draft struct {
-	updated      time.Time
-	step         int
-	fields       url.Values
-	photo, voice string
+	updated       time.Time
+	step          int
+	fields        url.Values
+	photos        []string
+	photoGroup    string
+	overflowGroup string
+	voice         string
 }
 
 const (
@@ -148,8 +151,7 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		return b.prompt(ctx, chat, d)
 	case previewButton, "/preview":
 		if d.step == greeting && d.fields.Get("message") != "" {
-			// Telegram can show the original media by ID without downloading it.
-			if err := b.call(ctx, "sendPhoto", map[string]any{"chat_id": chat, "photo": d.photo}, nil); err != nil {
+			if err := b.previewPhotos(ctx, chat, d.photos); err != nil {
 				slog.WarnContext(ctx, "Telegram photo preview failed", "error", err)
 			}
 			d.step = review
@@ -161,6 +163,9 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		}
 	}
 
+	if d.step == photo || (d.step == audio && len(m.Photo) > 0) {
+		return b.addPhoto(ctx, m, d)
+	}
 	switch d.step {
 	case sender, recipient, title:
 		name := [...]string{"sender", "recipient", "title"}[d.step]
@@ -168,22 +173,8 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 			return b.prompt(ctx, chat, d)
 		}
 		d.fields.Set(name, text)
-	case photo:
-		var best file
-		for _, f := range m.Photo {
-			if best.ID == "" || f.Width*f.Height > best.Width*best.Height {
-				best = f
-			}
-		}
-		if best.ID == "" {
-			return b.prompt(ctx, chat, d)
-		}
-		if best.Size > story.MaxFileSize {
-			return b.send(ctx, chat, "Пришли фотографию до 20 МБ.")
-		}
-		d.photo = best.ID
 	case audio:
-		if len(m.Photo) != 0 || !story.ValidField("song_url", text) {
+		if !story.ValidField("song_url", text) {
 			return b.send(ctx, chat, "Пришли полную ссылку на песню с https:// или запиши голосовое сообщение.", skipButton, backButton)
 		}
 		if v := m.Voice; v != nil && (v.Size > story.MaxFileSize || v.ID == "" || v.Duration < 0 || v.Duration > math.MaxInt32/1000) {
@@ -207,6 +198,42 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 	}
 	d.step++
 	return b.prompt(ctx, chat, d)
+}
+
+func (b *bot) addPhoto(ctx context.Context, m *message, d *draft) error {
+	var best file
+	for _, f := range m.Photo {
+		if best.ID == "" || f.Width*f.Height > best.Width*best.Height {
+			best = f
+		}
+	}
+	if best.ID == "" {
+		return b.prompt(ctx, m.Chat.ID, d)
+	}
+	if best.Size > story.MaxFileSize {
+		return b.send(ctx, m.Chat.ID, "Пришли фотографию до 20 МБ.")
+	}
+	if d.step == photo {
+		d.photos = nil
+		d.photoGroup = ""
+		d.overflowGroup = ""
+		d.step = audio
+	}
+	if len(d.photos) == story.MaxPhotos {
+		if m.MediaGroupID != "" && d.overflowGroup == m.MediaGroupID {
+			return nil
+		}
+		d.overflowGroup = m.MediaGroupID
+		return b.send(ctx, m.Chat.ID, "В черновик попали только первые 10 фото. Выбери аудио или нажми «Назад», чтобы заменить фотографии.", skipButton, backButton)
+	}
+	d.photos = append(d.photos, best.ID)
+	// Each item of a Telegram album arrives as a separate update. Prompt just
+	// once per group and keep accepting photos until the user chooses audio.
+	if m.MediaGroupID != "" && d.photoGroup == m.MediaGroupID {
+		return nil
+	}
+	d.photoGroup = m.MediaGroupID
+	return b.prompt(ctx, m.Chat.ID, d)
 }
 
 func (d *draft) setAudio(ctx context.Context, link string, voice *file) {
@@ -235,9 +262,9 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 	case title:
 		return b.send(ctx, chat, "Как назовём историю? Например, «До первого автобуса». До 200 символов.")
 	case photo:
-		return b.send(ctx, chat, "Пришли одну фотографию для истории. Выбери в Telegram отправку как фото.")
+		return b.send(ctx, chat, "Пришли от 1 до 10 фотографий для истории по одной или альбомом. Выбери в Telegram отправку как фото.")
 	case audio:
-		return b.send(ctx, chat, "Хочешь добавить песню или голосовое? Пришли ссылку на трек, запиши голосовое сообщение или выбери «Без аудио».", skipButton, backButton)
+		return b.send(ctx, chat, "В истории может быть до 10 фото. Чтобы заменить их, нажми «Назад».\n\nКогда все фото отправлены, пришли ссылку на трек, запиши голосовое сообщение или выбери «Без аудио».", skipButton, backButton)
 	case greeting:
 		if d.fields.Get("message") == "" {
 			return b.send(ctx, chat, "Напиши поздравление для Оли. Можно в нескольких сообщениях, всего до 10 000 символов.")
@@ -250,8 +277,8 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 		} else if link := d.fields.Get("song_url"); link != "" {
 			sound = "Песня · " + link
 		}
-		text := fmt.Sprintf("От кого — %s\nКому — %s\n\n%s\n\n%s\n\nФото прикреплено · %s\n\nДобавить историю в альбом Оли?",
-			d.fields.Get("sender"), d.fields.Get("recipient"), d.fields.Get("title"), d.fields.Get("message"), sound)
+		text := fmt.Sprintf("От кого — %s\nКому — %s\n\n%s\n\n%s\n\nФото — %d · %s\n\nДобавить историю в альбом Оли?",
+			d.fields.Get("sender"), d.fields.Get("recipient"), d.fields.Get("title"), d.fields.Get("message"), len(d.photos), sound)
 		return b.send(ctx, chat, text, sendButton, backButton, cancelButton)
 	}
 }
@@ -259,9 +286,11 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 func (b *bot) submit(ctx context.Context, chat int64, d *draft) error {
 	saveCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	_, _, err := b.stories.Submit(saveCtx, story.Upload{
-		Fields: d.fields, Photo: b.attachment(saveCtx, d.photo), Voice: b.attachment(saveCtx, d.voice),
-	})
+	upload := story.Upload{Fields: d.fields, Voice: b.attachment(saveCtx, d.voice)}
+	for _, id := range d.photos {
+		upload.Photos = append(upload.Photos, b.attachment(saveCtx, id))
+	}
+	_, _, err := b.stories.Submit(saveCtx, upload)
 	switch {
 	case err == nil:
 		delete(b.drafts, chat)

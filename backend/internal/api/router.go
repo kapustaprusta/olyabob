@@ -117,7 +117,7 @@ func (s server) preview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) submit(w http.ResponseWriter, r *http.Request) {
-	const maxBody = 2*story.MaxFileSize + (1 << 20)
+	const maxBody = (story.MaxPhotos+1)*story.MaxFileSize + (1 << 20)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	reader, err := r.MultipartReader()
 	if err != nil {
@@ -167,14 +167,15 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 }
 
 type card struct {
-	Palette   int               `json:"palette"`
-	ID        string            `json:"id"`
-	Sender    string            `json:"sender"`
-	Recipient string            `json:"recipient"`
-	Title     string            `json:"title"`
-	Message   string            `json:"message"`
-	Photo     map[string]string `json:"photo"`
-	Audio     any               `json:"audio"`
+	Palette   int                 `json:"palette"`
+	ID        string              `json:"id"`
+	Sender    string              `json:"sender"`
+	Recipient string              `json:"recipient"`
+	Title     string              `json:"title"`
+	Message   string              `json:"message"`
+	Photo     map[string]string   `json:"photo"`
+	Photos    []map[string]string `json:"photos"`
+	Audio     any                 `json:"audio"`
 }
 
 func (s server) list(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +194,11 @@ func (s server) list(w http.ResponseWriter, r *http.Request) {
 		c := card{
 			ID: row.ID.String(), Palette: story.Palette(row.StoryNumber),
 			Sender: row.Sender, Recipient: row.Recipient, Title: row.Title, Message: row.Message,
-			Photo: map[string]string{"url": path + "/photo"}}
+			Photos: make([]map[string]string, row.PhotoCount)}
+		for i := range c.Photos {
+			c.Photos[i] = map[string]string{"url": path + "/" + story.PhotoName(i)}
+		}
+		c.Photo = c.Photos[0]
 		if row.SongUrl.Valid {
 			c.Audio = map[string]string{"kind": "song", "url": row.SongUrl.String, "title": row.SongTitle.String, "artist": row.SongArtist.String}
 		} else if row.VoiceDurationMs.Valid {

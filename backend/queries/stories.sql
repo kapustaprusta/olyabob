@@ -10,13 +10,17 @@ INSERT INTO stories (
     song_artist, voice_path, voice_duration_ms, signature, story_number
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
 
+-- name: SetExtraPhotos :exec
+UPDATE stories SET extra_photo_paths = $2 WHERE id = $1;
+
 -- name: StorySignature :one
 SELECT signature, story_number FROM stories WHERE id = $1;
 
 -- name: ListStories :many
-SELECT id, story_number, sender, recipient, title, message, song_url, song_title, song_artist, voice_duration_ms
+SELECT id, story_number, sender, recipient, title, message, song_url, song_title, song_artist, voice_duration_ms,
+       (1 + cardinality(extra_photo_paths))::integer AS photo_count
 FROM stories
 ORDER BY story_number;
 
 -- name: StoryFiles :one
-SELECT photo_path, voice_path FROM stories WHERE id = $1;
+SELECT photo_path, extra_photo_paths, voice_path FROM stories WHERE id = $1;

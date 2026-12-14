@@ -38,6 +38,7 @@ func TestAccess(t *testing.T) {
 		{open, "GET", "/api/album/write", 404},
 		{open, "GET", "/api/album/write/stories", 404},
 		{open, "GET", "/api/album/write/stories/id/photo", 404},
+		{open, "GET", "/api/album/write/stories/id/photo-2", 404},
 		{open, "GET", "/api/album/write/stories/id/voice", 404},
 		{open, "HEAD", "/api/album/write/stories/id/voice", 404},
 		{open, "GET", "/api/add/write/song?url=https://example.com/song", 404},
@@ -58,7 +59,7 @@ func storyID(i int) string {
 	return fmt.Sprintf("fa4ccb4e-7ad3-4061-98ad-%012d", i)
 }
 
-func upload(t *testing.T, i int, fields map[string]string, photo, voice []byte) *http.Request {
+func upload(t *testing.T, i int, fields map[string]string, photo, voice []byte, extraPhotos ...[]byte) *http.Request {
 	t.Helper()
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
@@ -69,15 +70,20 @@ func upload(t *testing.T, i int, fields map[string]string, photo, voice []byte) 
 	for k, v := range form {
 		require.NoError(t, w.WriteField(k, v))
 	}
-	for kind, body := range map[string][]byte{"photo": photo, "voice": voice} {
+	attach := func(kind string, body []byte) {
 		if body == nil {
-			continue
+			return
 		}
 		file, err := w.CreateFormFile(kind, "blob")
 		require.NoError(t, err)
 		_, err = file.Write(body)
 		require.NoError(t, err)
 	}
+	attach("photo", photo)
+	for _, extra := range extraPhotos {
+		attach("photo", extra)
+	}
+	attach("voice", voice)
 	require.NoError(t, w.Close())
 	req := httptest.NewRequest("POST", "/api/add/write/stories", &buf)
 	req.Header.Set("Content-Type", w.FormDataContentType())
@@ -165,6 +171,7 @@ func TestAlbumPostgres(t *testing.T) {
 	for i, c := range cards {
 		require.Equal(t, storyID(i+1), c.ID)
 		require.Equal(t, i%20, c.Palette)
+		require.Equal(t, []map[string]string{c.Photo}, c.Photos)
 	}
 	require.Equal(t, "Лизы", cards[0].Sender)
 	require.Nil(t, cards[0].Audio)
@@ -182,4 +189,46 @@ func TestAlbumPostgres(t *testing.T) {
 	require.Equal(t, "audio/mp4", w.Header().Get("Content-Type"))
 	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	require.Equal(t, voice[:2], w.Body.Bytes())
+}
+
+func TestStoryPhotosPostgres(t *testing.T) {
+	svc, dir := testutil.Album(t)
+	h, err := New(svc, "write", "read")
+	require.NoError(t, err)
+	first := []byte("GIF89a first")
+	second := []byte("GIF89a second")
+	third := []byte("GIF89a third")
+	post := func(extra ...[]byte) int {
+		return call(h, upload(t, 1, nil, first, nil, extra...)).Code
+	}
+	require.Equal(t, 415, post(second, []byte("not an image")))
+	require.Equal(t, 201, post(second, third))
+	require.Equal(t, 200, post(second, third))
+	require.Equal(t, 409, post(third, second))
+	require.Equal(t, 409, post(second))
+	dirs, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, dirs, 1)
+
+	get := func(path string) *httptest.ResponseRecorder {
+		return call(h, httptest.NewRequest("GET", path, nil))
+	}
+	const album = "/api/album/read/stories"
+	var cards []card
+	require.NoError(t, json.Unmarshal(get(album).Body.Bytes(), &cards))
+	require.Len(t, cards, 1)
+	c := cards[0]
+	require.Zero(t, c.Palette)
+	require.Len(t, c.Photos, 3)
+	base := album + "/" + c.ID + "/"
+	require.Equal(t, base+"photo", c.Photo["url"])
+	require.Equal(t, c.Photo, c.Photos[0])
+	for i, expected := range [][]byte{first, second, third} {
+		w := get(c.Photos[i]["url"])
+		require.Equal(t, 200, w.Code)
+		require.Equal(t, expected, w.Body.Bytes())
+	}
+	for _, kind := range []string{"photo-0", "photo-1", "photo-02", "photo-4", "photo-9999", "voice"} {
+		require.Equal(t, 404, get(base+kind).Code)
+	}
 }

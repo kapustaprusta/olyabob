@@ -72,6 +72,32 @@ func TestParseForm(t *testing.T) {
 	require.ErrorIs(t, err, ErrTooLarge)
 }
 
+func TestPhotoLimits(t *testing.T) {
+	f := validForm()
+	for len(f.File["photo"]) < MaxPhotos {
+		f.File["photo"] = append(f.File["photo"], &multipart.FileHeader{Size: MaxFileSize})
+	}
+	f.File["voice"] = []*multipart.FileHeader{{Size: MaxFileSize}}
+	f.Value["voice_duration_ms"] = []string{"2000"}
+	_, err := parseForm(f)
+	require.NoError(t, err)
+
+	f.File["photo"] = append(f.File["photo"], &multipart.FileHeader{Size: 1})
+	_, err = parseForm(f)
+	require.ErrorIs(t, err, ErrInvalid)
+	f.File["photo"] = f.File["photo"][:2]
+	f.File["photo"][1].Size++
+	_, err = parseForm(f)
+	require.ErrorIs(t, err, ErrTooLarge)
+	f.File["photo"][1].Size = 0
+	_, err = parseForm(f)
+	require.ErrorIs(t, err, ErrInvalid)
+	f.File["photo"] = f.File["photo"][:1]
+	f.File["voice"] = append(f.File["voice"], &multipart.FileHeader{Size: 1})
+	_, err = parseForm(f)
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
 func TestMediaTypes(t *testing.T) {
 	for _, tt := range []struct {
 		data, mime string

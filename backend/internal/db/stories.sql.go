@@ -54,7 +54,8 @@ func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) error 
 }
 
 const listStories = `-- name: ListStories :many
-SELECT id, story_number, sender, recipient, title, message, song_url, song_title, song_artist, voice_duration_ms
+SELECT id, story_number, sender, recipient, title, message, song_url, song_title, song_artist, voice_duration_ms,
+       (1 + cardinality(extra_photo_paths))::integer AS photo_count
 FROM stories
 ORDER BY story_number
 `
@@ -70,6 +71,7 @@ type ListStoriesRow struct {
 	SongTitle       pgtype.Text
 	SongArtist      pgtype.Text
 	VoiceDurationMs pgtype.Int4
+	PhotoCount      int32
 }
 
 func (q *Queries) ListStories(ctx context.Context) ([]ListStoriesRow, error) {
@@ -92,6 +94,7 @@ func (q *Queries) ListStories(ctx context.Context) ([]ListStoriesRow, error) {
 			&i.SongTitle,
 			&i.SongArtist,
 			&i.VoiceDurationMs,
+			&i.PhotoCount,
 		); err != nil {
 			return nil, err
 		}
@@ -123,19 +126,34 @@ func (q *Queries) NextStoryNumber(ctx context.Context) (int64, error) {
 	return next_number, err
 }
 
+const setExtraPhotos = `-- name: SetExtraPhotos :exec
+UPDATE stories SET extra_photo_paths = $2 WHERE id = $1
+`
+
+type SetExtraPhotosParams struct {
+	ID              pgtype.UUID
+	ExtraPhotoPaths []string
+}
+
+func (q *Queries) SetExtraPhotos(ctx context.Context, arg SetExtraPhotosParams) error {
+	_, err := q.db.Exec(ctx, setExtraPhotos, arg.ID, arg.ExtraPhotoPaths)
+	return err
+}
+
 const storyFiles = `-- name: StoryFiles :one
-SELECT photo_path, voice_path FROM stories WHERE id = $1
+SELECT photo_path, extra_photo_paths, voice_path FROM stories WHERE id = $1
 `
 
 type StoryFilesRow struct {
-	PhotoPath string
-	VoicePath pgtype.Text
+	PhotoPath       string
+	ExtraPhotoPaths []string
+	VoicePath       pgtype.Text
 }
 
 func (q *Queries) StoryFiles(ctx context.Context, id pgtype.UUID) (StoryFilesRow, error) {
 	row := q.db.QueryRow(ctx, storyFiles, id)
 	var i StoryFilesRow
-	err := row.Scan(&i.PhotoPath, &i.VoicePath)
+	err := row.Scan(&i.PhotoPath, &i.ExtraPhotoPaths, &i.VoicePath)
 	return i, err
 }
 

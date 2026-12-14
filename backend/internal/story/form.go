@@ -15,6 +15,7 @@ import (
 )
 
 const MaxFileSize = 20 << 20
+const MaxPhotos = 10
 const paletteCount = 20
 
 var (
@@ -30,6 +31,8 @@ var limits = map[string]int{
 	"song_url": 2048, "song_title": 512, "song_artist": 512, "voice_duration_ms": 10,
 }
 
+var fileLimits = map[string]int{"photo": MaxPhotos, "voice": 1}
+
 type submission struct {
 	db.CreateStoryParams
 	preview *int
@@ -39,24 +42,30 @@ type submission struct {
 type Attachment func() (io.ReadCloser, error)
 
 type Upload struct {
-	Fields       url.Values
-	Photo, Voice Attachment
+	Fields url.Values
+	Photos []Attachment
+	Voice  Attachment
 }
 
 func FromForm(form *multipart.Form) (Upload, error) {
 	upload := Upload{Fields: form.Value}
 	for name, files := range form.File {
-		if (name != "photo" && name != "voice") || len(files) != 1 || files[0].Size == 0 {
+		if len(files) == 0 || len(files) > fileLimits[name] {
 			return Upload{}, ErrInvalid
 		}
-		if files[0].Size > MaxFileSize {
-			return Upload{}, ErrTooLarge
-		}
-		open := func() (io.ReadCloser, error) { return files[0].Open() }
-		if name == "photo" {
-			upload.Photo = open
-		} else {
-			upload.Voice = open
+		for _, file := range files {
+			if file.Size == 0 {
+				return Upload{}, ErrInvalid
+			}
+			if file.Size > MaxFileSize {
+				return Upload{}, ErrTooLarge
+			}
+			open := func() (io.ReadCloser, error) { return file.Open() }
+			if name == "photo" {
+				upload.Photos = append(upload.Photos, open)
+			} else {
+				upload.Voice = open
+			}
 		}
 	}
 	return upload, nil
@@ -96,8 +105,16 @@ func (upload Upload) parse() (submission, error) {
 
 	p.Sender, p.Recipient, p.Title, p.Message = fields["sender"], fields["recipient"], fields["title"], fields["message"]
 	if p.ID.Scan(fields["id"]) != nil || p.ID.String() != strings.ToLower(fields["id"]) ||
-		p.Sender == "" || p.Recipient == "" || p.Title == "" || p.Message == "" || upload.Photo == nil {
+		p.Sender == "" || p.Recipient == "" || p.Title == "" || p.Message == "" {
 		return p, ErrInvalid
+	}
+	if len(upload.Photos) == 0 || len(upload.Photos) > MaxPhotos {
+		return p, ErrInvalid
+	}
+	for _, open := range upload.Photos {
+		if open == nil {
+			return p, ErrInvalid
+		}
 	}
 
 	if str, ok := fields["palette"]; ok {

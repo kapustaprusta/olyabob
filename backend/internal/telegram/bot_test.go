@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,20 @@ func (s *stubAPI) RoundTrip(req *http.Request) (*http.Response, error) {
 		require.NoError(t, json.NewDecoder(req.Body).Decode(&msg))
 		s.photos = append(s.photos, msg.Photo)
 		body = `{"ok":true,"result":{}}`
+	case "/bottest/sendMediaGroup":
+		var msg struct {
+			Chat  int64 `json:"chat_id"`
+			Media []struct{ Type, Media string }
+		}
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&msg))
+		require.Positive(t, msg.Chat)
+		require.GreaterOrEqual(t, len(msg.Media), 2)
+		require.LessOrEqual(t, len(msg.Media), story.MaxPhotos)
+		for _, item := range msg.Media {
+			require.Equal(t, "photo", item.Type)
+			s.photos = append(s.photos, item.Media)
+		}
+		body = `{"ok":true,"result":[]}`
 	case "/bottest/sendMessage":
 		var msg struct {
 			Chat int64 `json:"chat_id"`
@@ -161,6 +176,37 @@ func TestReviewAndRetry(t *testing.T) {
 	require.Empty(t, b.drafts)
 }
 
+func TestPhotoGroupLimitAndReplacement(t *testing.T) {
+	b, tg := testBot(t, nil)
+	b.answer(t, 11, message{Text: "/start write"}, message{Text: "Лизы"}, message{Text: "Оле"}, message{Text: "Лето"})
+	group := func(id string, count int) {
+		t.Helper()
+		for i := range count {
+			b.answer(t, 11, message{MediaGroupID: id, Photo: []file{{ID: id + strconv.Itoa(i)}}})
+		}
+	}
+	tg.replies = nil
+	group("full", story.MaxPhotos)
+	require.Len(t, tg.replies, 1)
+	require.NotContains(t, tg.replies[0], "прислать ещё")
+	group("extra", story.MaxPhotos)
+	require.Len(t, tg.replies, 2)
+	require.Contains(t, tg.replies[1], "только первые 10")
+	require.Len(t, b.drafts[11].photos, 10)
+	require.Equal(t, "full9", b.drafts[11].photos[9])
+
+	b.answer(t, 11, message{Text: backButton}, message{Photo: []file{{ID: "replacement"}}})
+	tg.replies = nil
+	group("next", story.MaxPhotos)
+	require.Len(t, tg.replies, 2) // One audio prompt and one warning for the discarded tail.
+	require.Contains(t, tg.replies[1], "только первые 10")
+	b.answer(t, 11, message{Text: skipButton}, message{Text: "Ура!"}, message{Text: previewButton})
+	require.Len(t, tg.photos, 10)
+	require.Equal(t, "replacement", tg.photos[0])
+	require.Equal(t, "next8", tg.photos[9])
+	require.Empty(t, tg.downloads)
+}
+
 func TestPollToAlbumPostgres(t *testing.T) {
 	stories, _ := testutil.Album(t)
 	b, tg := testBot(t, stories)
@@ -170,7 +216,7 @@ func TestPollToAlbumPostgres(t *testing.T) {
 	b.drafts[9] = &draft{updated: time.Now().Add(-25 * time.Hour)}
 	jpeg, err := os.ReadFile("../../../interactive-mockups/friends-form/example-photo.jpg")
 	require.NoError(t, err)
-	tg.files = map[string]string{"full": string(jpeg), "voice": "OggS\x00audio"}
+	tg.files = map[string]string{"full": string(jpeg), "a": "GIF89a image a", "b": "GIF89a image b", "voice": "OggS\x00audio"}
 	require.NoError(t, json.Unmarshal([]byte(`[
 		{"update_id":100,"message":{"chat":{"type":"group","id":-5},"text":"/start write"}},
 		{"update_id":101,"message":{"chat":{"type":"private","id":8},"text":"/start write"}},
@@ -179,17 +225,19 @@ func TestPollToAlbumPostgres(t *testing.T) {
 		{"update_id":103,"message":{"chat":{"type":"private","id":8},"text":"Оле"}},
 		{"update_id":104,"message":{"chat":{"type":"private","id":8},"text":"Лето"}},
 		{"update_id":105,"message":{"chat":{"type":"private","id":8},"photo":[{"file_id":"full","width":800,"height":600},{"file_id":"thumb","width":10,"height":8}]}},
-		{"update_id":106,"message":{"chat":{"type":"private","id":8},"voice":{"file_id":"voice","duration":5}}},
-		{"update_id":107,"message":{"chat":{"type":"private","id":8},"text":"С днём рождения!"}},
-		{"update_id":108,"message":{"chat":{"type":"private","id":8},"text":"Предпросмотр"}},
-		{"update_id":109,"message":{"chat":{"type":"private","id":8},"text":"Добавить в альбом"}},
-		{"update_id":110,"message":{"chat":{"type":"private","id":8},"text":"/send"}}
+		{"update_id":106,"message":{"chat":{"type":"private","id":8},"media_group_id":"g","photo":[{"file_id":"a"}]}},
+		{"update_id":107,"message":{"chat":{"type":"private","id":8},"media_group_id":"g","photo":[{"file_id":"b"}]}},
+		{"update_id":108,"message":{"chat":{"type":"private","id":8},"voice":{"file_id":"voice","duration":5}}},
+		{"update_id":109,"message":{"chat":{"type":"private","id":8},"text":"С днём рождения!"}},
+		{"update_id":110,"message":{"chat":{"type":"private","id":8},"text":"Предпросмотр"}},
+		{"update_id":111,"message":{"chat":{"type":"private","id":8},"text":"Добавить в альбом"}},
+		{"update_id":112,"message":{"chat":{"type":"private","id":8},"text":"/send"}}
 	]`), &tg.updates))
 	b.poll(ctx)
-	require.EqualValues(t, 111, tg.offset)
+	require.EqualValues(t, 113, tg.offset)
 	require.Empty(t, b.drafts)
-	require.Equal(t, []string{"full"}, tg.photos)
-	require.Equal(t, []string{"full", "voice"}, tg.downloads)
+	require.Equal(t, []string{"full", "a", "b"}, tg.photos)
+	require.Equal(t, []string{"full", "a", "b", "voice"}, tg.downloads)
 	require.Contains(t, tg.replies, "Спасибо! Твоя история в альбоме Оли.")
 
 	h, err := api.New(stories, "write", "read")
@@ -203,6 +251,7 @@ func TestPollToAlbumPostgres(t *testing.T) {
 	var cards []struct {
 		Sender, Recipient, Title, Message string
 		Photo                             struct{ URL string }
+		Photos                            []struct{ URL string }
 		Audio                             struct {
 			Kind, URL string
 			Duration  float64
@@ -216,6 +265,10 @@ func TestPollToAlbumPostgres(t *testing.T) {
 	require.Equal(t, "Лето", c.Title)
 	require.Equal(t, "С днём рождения!", c.Message)
 	require.Equal(t, jpeg, get(c.Photo.URL).Body.Bytes())
+	require.Len(t, c.Photos, 3)
+	require.Equal(t, c.Photo, c.Photos[0])
+	require.Equal(t, tg.files["a"], get(c.Photos[1].URL).Body.String())
+	require.Equal(t, tg.files["b"], get(c.Photos[2].URL).Body.String())
 	require.Equal(t, "voice", c.Audio.Kind)
 	require.Equal(t, 5.0, c.Audio.Duration)
 	voice := get(c.Audio.URL)
