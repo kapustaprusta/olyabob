@@ -16,19 +16,10 @@ function songUrl(audio) {
   return null;
 }
 
-function musicService(url) {
-  switch (url?.hostname) {
-    case 'open.spotify.com':
-    case 'spotify.link': return 'Spotify';
-    case 'music.apple.com':
-    case 'embed.music.apple.com': return 'Apple Music';
-    case 'music.yandex.ru': return 'Яндекс Музыка';
-    default: return url?.hostname || '';
-  }
-}
-
-function songTitle(audio) {
-  return audio.title?.trim() || audio.artist?.trim() || musicService(songUrl(audio));
+function songLabel(audio) {
+  const reference = songReference(songUrl(audio));
+  const name = audio.title?.trim() || musicSubtitle(reference, audio);
+  return [musicLabel(reference), name].filter(Boolean).join(' · ');
 }
 
 const card = document.getElementById('preview');
@@ -105,14 +96,15 @@ document.fonts.addEventListener('loadingdone', fitCaption);
 function showSong(audio) {
   const url = songUrl(audio);
   if (!url) {
-    audioStatus.textContent = 'Ссылка на песню недоступна.';
+    audioStatus.textContent = 'Ссылка на музыку недоступна.';
     return;
   }
-  const name = audio.title?.trim() || 'Песня';
-  const artist = audio.artist?.trim() || musicService(url);
+  const reference = songReference(url);
+  const name = audio.title?.trim() || musicLabel(reference);
+  const subtitle = musicSubtitle(reference, audio);
   document.getElementById('song-title').textContent = name;
-  document.getElementById('song-artist').textContent = artist;
-  songBadge.title = name + ' · ' + artist;
+  document.getElementById('song-artist').textContent = subtitle;
+  songBadge.title = name + ' · ' + subtitle;
   songBadge.setAttribute('aria-label', songBadge.title + '. Открыть в новой вкладке');
   songBadge.href = url.href;
   songBadge.hidden = false;

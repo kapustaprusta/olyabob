@@ -1,5 +1,5 @@
 import { byId, loadPage } from './main'
-import { enablePhotoViewer, musicService, preloadNeighbors, preloadOriginals, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
+import { enablePhotoViewer, musicLabel, musicService, preloadNeighbors, preloadOriginals, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
 import '../../interactive-mockups/album/collage.css'
@@ -36,8 +36,9 @@ function storyRow(story: AlbumStory) {
     label.textContent = 'Голосовушка · ' + durationLabel(audio.duration)
   } else if (audio?.kind === 'song') {
     const url = songLink(audio.url)
-    const name = audio.title || audio.artist || (url && musicService(url))
-    label.textContent = name ? 'Песня · ' + name : 'Песня'
+    const type = musicLabel(url)
+    const name = audio.title || (type !== 'Плейлист' && audio.artist) || (url && musicService(url))
+    label.textContent = name ? type + ' · ' + name : type
   }
   return row
 }

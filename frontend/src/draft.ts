@@ -8,7 +8,7 @@ export type Draft = {
   music: boolean
   photos: File[]
   voice?: DraftVoice
-  previous?: { id: string, content: string, title?: string, artist?: string }
+  previous?: { id: string, content: string, title?: string, artist?: string, resolvedUrl?: string }
 }
 
 type Media = { version: string, bytes: ArrayBuffer, type: string, name?: string }

@@ -40,9 +40,11 @@ const demoSong = {title: 'Heavy Wave', artist: 'Motorama'};
 const songMetadata = new Map([
   ['https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79', demoSong],
   ['https://open.spotify.com/track/6nk1JuxsAZzxuQdqvyBkZI', demoSong],
+  ['https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG', {title: 'DIVA', artist: 'CREAM SODA'}],
   ['https://music.apple.com/us/song/1497071831', demoSong],
 ]);
 let metadataRequest;
+let pendingMetadata;
 const coverVoice = byId('cover-voice');
 const recordingSupported = typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof window.MediaRecorder === 'function';
 let audioKind = 'song';
@@ -53,7 +55,7 @@ let recordedSeconds = 0;
 let submission;
 
 if (!recordingSupported) {
-  recordStatus.textContent = 'Запись недоступна в этом браузере. Можно добавить песню.';
+  recordStatus.textContent = 'Запись недоступна в этом браузере. Можно добавить ссылку на музыку.';
 }
 
 for (const field of [...requiredTextFields, song]) {
@@ -79,35 +81,10 @@ function songUrl(value = song.value) {
   return null;
 }
 
-function songReference(url) {
-  if (url.host === 'open.spotify.com') {
-    const track = url.pathname.match(/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?track\/([a-zA-Z0-9]{22})\/?$/i);
-    return {service: 'Spotify', key: track && 'https://open.spotify.com/track/' + track[1]};
-  }
-  if (url.host === 'spotify.link') {
-    const short = /^\/[\w-]+\/?$/.test(url.pathname);
-    return {service: 'Spotify', key: short && 'https://spotify.link' + url.pathname};
-  }
-  if (url.host === 'music.apple.com' || url.host === 'embed.music.apple.com') {
-    const item = url.pathname.match(/^\/([a-z]{2})\/(song|album)\/(?:[^/]+\/)?(\d+)\/?$/);
-    if (item) {
-      const country = item[1];
-      const id = item[2] === 'song' ? item[3] : url.searchParams.get('i');
-      if (id && /^\d+$/.test(id)) return {service: 'Apple Music', key: 'https://music.apple.com/' + country + '/song/' + id, country, id};
-    }
-    return {service: 'Apple Music'};
-  }
-  if (url.host === 'music.yandex.ru') {
-    const track = url.pathname.match(/^\/(?:album\/\d+\/)?track\/(\d+)\/?$/);
-    if (track) return {service: 'Яндекс Музыка', id: track[1], key: 'https://music.yandex.ru/track/' + track[1]};
-    return {service: 'Яндекс Музыка'};
-  }
-  return {service: url.hostname};
-}
-
 function lookupAppleSong(track, signal) {
   const endpoint = new URL('https://itunes.apple.com/lookup');
-  endpoint.search = new URLSearchParams({country: track.country, id: track.id, entity: 'song', callback: 'receiveTrack'});
+  const entity = track.album ? 'album' : 'song';
+  endpoint.search = new URLSearchParams({country: track.country, id: track.id, entity, callback: 'receiveTrack'});
   // Apple supports JSONP for cross-origin lookups. Keep the provider script outside the document.
   const code = 'self.receiveTrack = data => self.postMessage(data); importScripts(' + JSON.stringify(endpoint.href) + ');';
   const workerUrl = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
@@ -130,15 +107,29 @@ function lookupAppleSong(track, signal) {
 }
 
 async function loadSongMetadata(track, signal) {
+  if (track.playlist && track.service !== 'Spotify') {
+    const provider = track.service === 'Apple Music' ? 'apple' : 'yandex';
+    const endpoint = new URL('/api/playlists/' + provider + '/' + track.id, formOrigin);
+    const response = await fetch(endpoint, {signal, credentials: 'omit', referrerPolicy: 'no-referrer'});
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data?.id === track.id ? {title: data.title} : null;
+  }
   if (track.service === 'Apple Music') {
     const result = await lookupAppleSong(track, signal);
+    if (track.album) {
+      const album = result?.results?.find(entry => entry.wrapperType === 'collection' &&
+        entry.collectionType === 'Album' && String(entry.collectionId) === track.id);
+      return album && {title: album.collectionName, artist: album.artistName};
+    }
     const item = result?.results?.find(entry => {
       const url = songUrl(entry.trackViewUrl || '');
       return entry.kind === 'song' && String(entry.trackId) === track.id && url && songReference(url).key === track.key;
     });
     if (item) return {title: item.trackName, artist: item.artistName};
   } else if (track.service === 'Яндекс Музыка') {
-    const endpoint = new URL('/api/yandex-music/tracks/' + track.id, formOrigin);
+    const path = track.album ? 'albums/' : 'tracks/';
+    const endpoint = new URL('/api/yandex-music/' + path + track.id, formOrigin);
     const response = await fetch(endpoint, {signal, credentials: 'omit', referrerPolicy: 'no-referrer'});
     if (!response.ok) return null;
     const data = await response.json();
@@ -150,21 +141,27 @@ async function loadSongMetadata(track, signal) {
     if (!response.ok) return null;
     const data = await response.json();
     const source = songUrl(data.iframe_url || '');
-    const resolved = source?.origin === 'https://open.spotify.com' && songReference(source).key;
+    const ref = source?.origin === 'https://open.spotify.com' && songReference(source);
+    const resolved = ref && ref.key;
     const short = track.key.startsWith('https://spotify.link/');
     if (short ? !resolved : source && resolved !== track.key) return null;
-    return {title: data.title, artist: songMetadata.get(resolved)?.artist || data.author_name};
+    const metadata = {title: data.title};
+    if (!track.playlist && !ref?.playlist) metadata.artist = songMetadata.get(resolved)?.artist || data.author_name;
+    if (short && (ref.album || ref.playlist)) metadata.url = resolved;
+    return metadata;
   }
   return null;
 }
 
-function labelSong(service, metadata) {
-  const name = metadata?.title || 'Песня';
-  const artist = metadata?.artist || service;
+function labelSong(reference, metadata) {
+  if (metadata?.url) reference = songReference(new URL(metadata.url));
+  const {service} = reference;
+  const name = metadata?.title || musicLabel(reference);
+  const subtitle = musicSubtitle(reference, metadata);
   byId('song-title').textContent = name;
-  byId('song-artist').textContent = artist;
-  let label = name + ' · ' + artist;
-  if (artist !== service) label += ' · ' + service;
+  byId('song-artist').textContent = subtitle;
+  let label = name + ' · ' + subtitle;
+  if (subtitle !== service) label += ' · ' + service;
   songBadge.title = label;
   songBadge.setAttribute('aria-label', label + '. Открыть в новой вкладке');
 }
@@ -173,7 +170,7 @@ async function showSong(url) {
   if (!url) return;
   const track = songReference(url);
   const cached = songMetadata.get(track.key);
-  labelSong(track.service, cached);
+  labelSong(track, cached);
   songBadge.setAttribute('href', song.value.trim());
   songBadge.hidden = false;
   if (!track.key || cached) return;
@@ -184,8 +181,9 @@ async function showSong(url) {
     const result = await loadSongMetadata(track, request.signal);
     if (request.signal.aborted || typeof result?.title !== 'string' || !result.title.trim()) return;
     const metadata = {title: result.title.trim(), artist: typeof result.artist === 'string' ? result.artist.trim() : ''};
+    if (result.url) metadata.url = result.url;
     songMetadata.set(track.key, metadata);
-    labelSong(track.service, metadata);
+    labelSong(track, metadata);
   } catch { /* The original link stays usable when a service cannot supply its title. */ }
   finally {
     clearTimeout(timeout);
@@ -505,7 +503,7 @@ window.addEventListener('pagehide', () => {
   updateAudio();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted && !preview.hidden && audioKind === 'song') showSong(songUrl());
+  if (event.persisted && !preview.hidden && audioKind === 'song') pendingMetadata = showSong(songUrl());
 });
 
 function monitorRecording(session) {
@@ -599,8 +597,8 @@ async function startRecording() {
     if (capture !== session) return;
     capture = null;
     recordStatus.textContent = error.name === 'NotAllowedError'
-      ? 'Разреши доступ к микрофону в настройках браузера или выбери песню.'
-      : 'Не удалось включить микрофон. Попробуй ещё раз или выбери песню.';
+      ? 'Разреши доступ к микрофону в настройках браузера или добавь ссылку на музыку.'
+      : 'Не удалось включить микрофон. Попробуй ещё раз или добавь ссылку на музыку.';
   }
   updateAudio();
 }
@@ -725,7 +723,7 @@ previewButton.onclick = () => {
   show(preview);
   fitCaption();
   if (audioKind === 'song') {
-    showSong(songUrl());
+    pendingMetadata = showSong(songUrl());
   } else if (voiceUrl) {
     audioBadge.hidden = false;
     coverVoice.src = voiceUrl;
@@ -774,6 +772,7 @@ async function encodeStory({id, draft}) {
   const {sender, recipient, title, message} = draft;
   let audio = null;
   if (draft.audioKind === 'song') {
+    await pendingMetadata;
     const track = songReference(new URL(draft.audio));
     audio = {kind: 'song', url: draft.audio, ...songMetadata.get(track.key)};
   } else if (draft.audioKind === 'voice') {
@@ -794,7 +793,7 @@ addStory.onclick = async () => {
   const timeout = setTimeout(() => request.abort(), 60000);
   try {
     const current = submissionForCurrentStory();
-    // Keep the exact request across retries, even if the song metadata has since arrived.
+    // Keep the exact request across retries.
     current.body ??= await encodeStory(current);
     const response = await fetch(new URL('/api/stories', formOrigin), {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: current.body,

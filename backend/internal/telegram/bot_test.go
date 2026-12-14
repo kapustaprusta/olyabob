@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -180,6 +181,35 @@ func TestAnotherStory(t *testing.T) {
 	b.answer(t, 11, message{Text: "/cancel"}, message{Text: anotherButton})
 	require.Empty(t, b.drafts)
 	require.Equal(t, invite, tg.replies[len(tg.replies)-1])
+}
+
+func TestMusicReviewLabel(t *testing.T) {
+	b, tg := testBot(t, nil)
+	d := &draft{step: review, fields: url.Values{}}
+	for link, label := range map[string]string{
+		"https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG?si=test":          "Альбом",
+		"https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79":                  "Песня",
+		"https://music.apple.com/us/album/alps/42":                               "Альбом",
+		"https://music.apple.com/us/album/alps/42?i=1":                           "Песня",
+		"https://music.yandex.ru/album/42":                                       "Альбом",
+		"https://music.yandex.ru/album/42/track/1":                               "Песня",
+		"https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF":               "Плейлист",
+		"https://music.apple.com/us/playlist/hits/pl.u-abc":                      "Плейлист",
+		"https://music.yandex.ru/playlists/40ef289a-01b1-b139-af5a-f2ca1d22743a": "Плейлист",
+		"https://music.yandex.ru/users/music-blog/playlists/2465":                "Плейлист",
+	} {
+		d.fields.Set("song_url", link)
+		require.NoError(t, b.prompt(t.Context(), 11, d))
+		require.Contains(t, tg.replies[len(tg.replies)-1], label+" · "+link)
+	}
+	const link = "https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF"
+	d.fields.Set("song_url", link)
+	d.fields.Set("song_title", "Top 50")
+	d.fields.Set("song_artist", "Curator")
+	require.NoError(t, b.prompt(t.Context(), 11, d))
+	reply := tg.replies[len(tg.replies)-1]
+	require.Contains(t, reply, "Плейлист · Top 50\n"+link)
+	require.NotContains(t, reply, "Curator")
 }
 
 func TestReviewAndRetry(t *testing.T) {

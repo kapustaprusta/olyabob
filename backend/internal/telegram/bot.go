@@ -193,7 +193,7 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		d.fields.Set(name, text)
 	case audio:
 		if !story.ValidField("song_url", text) {
-			return b.send(ctx, chat, "Пришли полную ссылку на песню с https:// или запиши голосовое сообщение.\n\n"+songHint, skipButton, backButton)
+			return b.send(ctx, chat, "Пришли полную ссылку на песню, альбом или плейлист с https:// или запиши голосовое сообщение.\n\n"+songHint, skipButton, backButton)
 		}
 		if v := m.Voice; v != nil && (v.Size > story.MaxFileSize || v.ID == "" || v.Duration < 0 || v.Duration > math.MaxInt32/1000) {
 			return b.send(ctx, chat, "Пришли голосовое до 20 МБ или пропусти этот шаг.", skipButton)
@@ -278,6 +278,9 @@ func (d *draft) setAudio(ctx context.Context, link string, voice *file) {
 	} else if link != "" {
 		// Keep the same metadata (and submission signature) on every retry.
 		track, _ := music.Lookup(ctx, link)
+		if track.ResolvedURL != "" {
+			link = track.ResolvedURL
+		}
 		d.fields.Set("song_url", link)
 		d.fields.Set("song_title", track.Title)
 		d.fields.Set("song_artist", track.Artist)
@@ -311,7 +314,7 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 	case photo:
 		return b.send(ctx, chat, "Пришли от 1 до 10 фотографий для истории по одной или альбомом. Выбери в Telegram отправку как фото.")
 	case audio:
-		return b.send(ctx, chat, "В истории может быть до 10 фото. Чтобы заменить их, нажми «Назад».\n\nКогда все фото отправлены, пришли ссылку на трек, запиши голосовое сообщение или выбери «Без аудио».\n\n"+songHint, skipButton, backButton)
+		return b.send(ctx, chat, "В истории может быть до 10 фото. Чтобы заменить их, нажми «Назад».\n\nКогда все фото отправлены, пришли ссылку на песню, альбом или плейлист, запиши голосовое сообщение или выбери «Без аудио».\n\n"+songHint, skipButton, backButton)
 	case greeting:
 		if d.fields.Get("message") == "" {
 			return b.send(ctx, chat, "Напиши поздравление для Оли. Можно в нескольких сообщениях, всего до 10 000 символов.")
@@ -330,7 +333,11 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 		if d.voice != "" {
 			sound = "Голосовое сообщение"
 		} else if link := d.fields.Get("song_url"); link != "" {
-			sound = "Песня · " + link
+			label := music.Label(link)
+			sound = label + " · " + link
+			if title := d.fields.Get("song_title"); label == "Плейлист" && title != "" {
+				sound = label + " · " + title + "\n" + link
+			}
 		}
 		text := fmt.Sprintf("От кого — %s\nКому — %s\n\n%s\n\n%s\n\nФото — %d · %s\n\n",
 			d.fields.Get("sender"), d.fields.Get("recipient"), d.fields.Get("title"), d.fields.Get("message"), len(d.photos), sound)
