@@ -1,5 +1,5 @@
 import { byId, loadPage } from './main'
-import { musicService, renderCard, signature, songLink, stopCard, type Story } from './card'
+import { musicService, preloadNeighbors, renderCard, signature, songLink, stopCard, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
 import '../../interactive-mockups/album/collage.css'
@@ -12,8 +12,13 @@ const detail = byId('detail')
 const list = byId('story-list')
 const template = byId<HTMLTemplateElement>('story-row')
 
-function loadPhoto(image: HTMLImageElement, url: string) {
-  image.onerror = () => { image.hidden = true }
+function loadPhoto(frame: HTMLElement, url: string) {
+  const image = frame.querySelector('img')!
+  frame.setAttribute('aria-busy', 'true')
+  image.onload = image.onerror = () => {
+    image.hidden = !image.naturalWidth
+    frame.removeAttribute('aria-busy')
+  }
   image.src = url
 }
 
@@ -22,7 +27,7 @@ function storyRow(story: AlbumStory) {
   applyPalette(row, story.palette)
   row.querySelector('a')!.href = '#story/' + story.id
   const photo = story.photos?.[0] ?? story.photo
-  loadPhoto(row.querySelector('img')!, photo.thumbnailUrl ?? photo.url)
+  loadPhoto(row.querySelector<HTMLElement>('.print')!, photo.thumbnailUrl ?? photo.url)
   row.querySelector('.sender')!.textContent = signature(story.sender)
   row.querySelector('.title')!.textContent = story.title
   const label = row.querySelector('.audio-label')!
@@ -50,6 +55,15 @@ function openAlbum() {
   let currentPage: HTMLElement | undefined
   let cancelLoad: (() => void) | undefined
   let position: { top: number, link: HTMLAnchorElement } | undefined
+  const rowStories = new WeakMap<Element, AlbumStory>()
+  const visibleRows = new IntersectionObserver(entries => {
+    if (contents.hidden) return
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue
+      const story = rowStories.get(target)
+      if (story) preloadNeighbors(story)
+    }
+  })
 
   function updateBackBar() {
     currentPage?.classList.toggle('is-scrolled', window.scrollY > 1)
@@ -62,6 +76,7 @@ function openAlbum() {
     } else {
       const active = document.activeElement
       const refocus = active instanceof HTMLAnchorElement && list.contains(active)
+      visibleRows.disconnect()
       list.replaceChildren(...next.map(storyRow))
       if (refocus) {
         const target = [...list.querySelectorAll('a')].find(link => link.href === active.href) ?? contents
@@ -69,6 +84,12 @@ function openAlbum() {
       }
     }
     stories = next
+    stories.forEach((story, i) => {
+      if (!story.photos || story.photos.length < 2) return
+      const row = list.children[i]
+      rowStories.set(row, story)
+      visibleRows.observe(row)
+    })
     byId('empty').hidden = stories.length > 0
     list.hidden = !stories.length
   }

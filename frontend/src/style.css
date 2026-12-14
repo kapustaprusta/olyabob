@@ -47,6 +47,30 @@ button { cursor: pointer; font-family: inherit }
 .secondary { min-height: 36px; padding: 6px 12px; border: 1px solid #999; border-radius: 10px; background: white; color: #252525; font-size: 14px }
 .back { align-self: flex-start; padding: 6px 0; border: 0; background: none; font-size: 15px; color: inherit }
 #loading { padding: 28px 24px; font: 400 17px/25px "Golos Text", Arial, sans-serif }
+/* Keep the ring hidden on fast loads, including the first paint of a list row. */
+:where(.print, #photo-position)::before { opacity: 0 }
+:where(.print, #photo-position)[aria-busy]::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: var(--ring-size, 18px);
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: photo-loading .8s linear .15s infinite;
+}
+@keyframes photo-loading {
+  from { opacity: 1 }
+  to { opacity: 1; transform: rotate(1turn) }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.print, #photo-position)[aria-busy]::before {
+    animation-duration: 0s;
+    animation-iteration-count: 1;
+    animation-fill-mode: forwards;
+  }
+}
 .arrow {
   display: block;
   width: 13.6667px;

@@ -122,6 +122,8 @@
   font: 600 12px/16px "Golos Text", Arial, sans-serif;
   font-variant-numeric: tabular-nums;
 }
+#photo-position::before { left: 7px; --ring-size: 9px }
+#photo-position[aria-busy] { padding-left: 25px; transition: padding-left 0s .15s }
 #caption {
   position: absolute;
   top: 7.6923cqw;

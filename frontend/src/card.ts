@@ -58,7 +58,9 @@ const photoTemplate = byId<HTMLImageElement>('cover-photo')
 const missing = media.querySelector<HTMLElement>('.photo-unavailable')!
 const controls = byId('photo-controls')
 const counter = byId('photo-position')
-const thumbnails = new Map<number, HTMLImageElement>()
+// Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
+const thumbnails = new Map<string, HTMLImageElement>()
+const thumbnailLimit = 20
 const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
 let pendingPhoto: HTMLImageElement | undefined
 let prefetched: HTMLImageElement | undefined
@@ -73,15 +75,26 @@ function loadImage(url: string, priority: 'high' | 'low') {
   return image
 }
 
-function thumbnailFor(position: number) {
-  const url = photos[position].thumbnailUrl
+function thumbnailFor(photo: Photo, priority: 'high' | 'low' = 'high') {
+  const url = photo.thumbnailUrl
   if (!url) return
-  let image = thumbnails.get(position)
-  if (!image) {
-    image = loadImage(url, position === index ? 'high' : 'low')
-    thumbnails.set(position, image)
+  let image = thumbnails.get(url)
+  if (!image || (image.complete && !image.naturalWidth)) {
+    image = loadImage(url, priority)
+  } else if (priority === 'high') {
+    image.fetchPriority = 'high'
   }
+  thumbnails.delete(url)
+  thumbnails.set(url, image)
+  if (thumbnails.size > thumbnailLimit) thumbnails.delete(thumbnails.keys().next().value!)
   return image
+}
+
+export function preloadNeighbors({ photos }: Story) {
+  if (connection?.saveData || !photos || photos.length < 2) return
+  // Both arrows wrap, so the second and last slides are one tap from the cover.
+  thumbnailFor(photos[1], 'low')
+  if (photos.length > 2) thumbnailFor(photos[photos.length - 1], 'low')
 }
 
 function displayPhoto(image: HTMLImageElement) {
@@ -90,17 +103,15 @@ function displayPhoto(image: HTMLImageElement) {
   byId('cover-photo').replaceWith(image)
   missing.hidden = !image.hidden
   counter.textContent = `${index + 1}/${photos.length}`
+  counter.removeAttribute('aria-busy')
 }
 
 async function showPhoto(position: number) {
   index = (position + photos.length) % photos.length
-  // Keep the displayed frame intact until the latest selection is ready to paint.
+  // Keep the visible photo and its number together until the next frame is ready.
+  counter.setAttribute('aria-busy', 'true')
   pendingPhoto?.removeAttribute('src')
-  const thumb = thumbnailFor(index)
-  if (thumb) {
-    thumb.fetchPriority = 'high'
-    counter.textContent = `${index + 1}/${photos.length}`
-  }
+  const thumb = thumbnailFor(photos[index])
   const url = photos[index].displayUrl ?? photos[index].url
   let next = prefetched
   prefetched = undefined
@@ -196,9 +207,8 @@ export function stopCard() {
   prefetched = undefined
   photoTemplate.hidden = missing.hidden = true
   byId('cover-photo').replaceWith(photoTemplate)
-  for (const image of thumbnails.values()) image.removeAttribute('src')
-  thumbnails.clear()
   controls.hidden = true
+  counter.removeAttribute('aria-busy')
   songBadge.hidden = audioBadge.hidden = true
   songBadge.removeAttribute('href')
   voice.clear()
@@ -211,10 +221,12 @@ export function renderCard(story: Story) {
   photos = story.photos?.length ? story.photos : [story.photo]
   controls.hidden = photos.length < 2
   counter.textContent = `1/${photos.length}`
-  showPhoto(0)
   if (!connection?.saveData) {
-    for (let i = 1; i < photos.length; i++) thumbnailFor(i)
+    for (let i = 0; i < photos.length; i++) {
+      thumbnailFor(photos[i], i < 2 || i === photos.length - 1 ? 'high' : 'low')
+    }
   }
+  showPhoto(0)
   caption.textContent = story.recipient + ' ' + signature(story.sender)
   byId('card-title').textContent = story.title
   byId('card-message').textContent = story.message
