@@ -7,7 +7,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
 MIME = {'.woff': 'font/woff', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg',
-        '.png': 'image/png', '.m4a': 'audio/mp4'}
+        '.png': 'image/png', '.webp': 'image/webp', '.m4a': 'audio/mp4'}
 
 
 def data_url(path):

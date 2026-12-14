@@ -1,7 +1,7 @@
+#cover { overflow-x: clip }
 .collage {
   position: relative;
   container-type: inline-size;
-  overflow: hidden;
   flex: none;
   width: 85.13cqw;
   aspect-ratio: 332 / 344;
@@ -16,26 +16,77 @@
 }
 .collage::before {
   content: "";
-  inset: 0;
-  background: url("assets/burst.svg") calc(10 * var(--unit)) calc(24 * var(--unit))
-    / calc(121 * var(--unit)) calc(99 * var(--unit)) no-repeat;
+  inset: calc(52 * var(--unit)) auto auto calc(-18 * var(--unit));
+  width: calc(139 * var(--unit));
+  aspect-ratio: 220 / 180;
+  background: url("assets/burst.svg") center / 100% 100% no-repeat;
+  transform: rotate(-4deg);
+}
+.collage .cutout {
+  filter: drop-shadow(0 calc(.95 * var(--unit)) calc(.5 * var(--unit)) rgb(52 24 31 / 22%));
+}
+.collage > img.cutout { scale: .9 }
+.collage .tower {
+  left: calc(-4 * var(--unit));
+  top: calc(-28.4 * var(--unit));
+  width: calc(114 * var(--unit));
+  transform: rotate(-24deg);
+}
+.collage .liberty {
+  left: calc(191 * var(--unit));
+  top: calc(9 * var(--unit));
+  width: calc(168 * var(--unit));
+  transform: rotate(19deg);
 }
 #album-portrait {
-  left: calc(22 * var(--unit));
   bottom: 0;
-  width: calc(288 * var(--unit));
+  left: calc(12 * var(--unit));
+  width: calc(308 * var(--unit));
+}
+.collage .beagle-clip {
+  inset: 0;
+  clip-path: inset(-20% -10% 0 -10%);
+}
+.collage .beagle {
+  position: absolute;
+  left: calc(-21.49 * var(--unit));
+  bottom: calc(-13.06 * var(--unit));
+  width: calc(159.3 * var(--unit));
+  transform-origin: 50% 80%;
+  transform: rotate(-3deg);
+}
+.beagle > img:first-child { display: block; width: 100% }
+.beagle .oakley {
+  position: absolute;
+  left: 20.25%;
+  top: 14.8%;
+  width: 56%;
+  transform: rotate(7.5deg) scaleX(-1);
+}
+.collage .ramen {
+  left: calc(177.5 * var(--unit));
+  top: calc(262 * var(--unit));
+  width: calc(112 * var(--unit));
+  transform: rotate(-6deg) scaleX(-1);
+}
+.collage .bottle {
+  left: calc(277.5 * var(--unit));
+  top: calc(178 * var(--unit));
+  width: calc(72 * var(--unit));
+  transform: rotate(18deg);
 }
 .collage .spark {
-  left: calc(60 * var(--unit));
-  top: calc(202 * var(--unit));
+  left: calc(93 * var(--unit));
+  top: calc(37 * var(--unit));
   width: calc(31 * var(--unit));
   aspect-ratio: 1;
   background: url("assets/star.svg") top center / 95.1% auto no-repeat;
-  transform: rotate(12deg);
   transform-origin: top left;
+  transform: rotate(-16deg);
 }
 .collage .spark:last-child {
-  left: calc(294 * var(--unit));
-  top: calc(46 * var(--unit));
-  transform: rotate(12deg) scale(.6);
+  left: calc(139 * var(--unit));
+  top: calc(224 * var(--unit));
+  width: calc(23 * var(--unit));
+  transform: rotate(12deg);
 }
