@@ -22,7 +22,6 @@ const photoInput = byId<HTMLInputElement>('photo-file')
 const photoButton = byId<HTMLButtonElement>('photo-button')
 const photoList = byId('photo-list')
 const photoStatus = byId('photo-status')
-const photoProgress = byId('photo-progress')
 const photoLimit = 10
 const photos: Photo[] = []
 const song = byId<HTMLInputElement>('song')
@@ -166,11 +165,6 @@ function enablePhotoOrder(image: HTMLImageElement, index: number) {
   }
 }
 
-function updatePhotoProgress() {
-  const ready = photos.filter(photo => photo.url).length
-  photoProgress.textContent = ready < photos.length ? `Готовим фото ${ready + 1} из ${photos.length}…` : ''
-}
-
 function showThumbnail(item: Element, image: HTMLImageElement, index: number) {
   image.alt = 'Фото ' + (index + 1)
   if (photos.length > 1) enablePhotoOrder(image, index)
@@ -179,7 +173,6 @@ function showThumbnail(item: Element, image: HTMLImageElement, index: number) {
 }
 
 function renderPhotos() {
-  updatePhotoProgress()
   photoButton.textContent = photos.length ? 'Добавить ещё' : 'Добавить фото'
   photoList.replaceChildren(...photos.map((photo, index) => {
     const item = document.createElement('li')
@@ -275,7 +268,6 @@ async function selectPhotos(files: File[], restoring = false) {
         photo.url = url
         // Keep focus and any drag in progress on the other thumbnails.
         showThumbnail(photoList.children[index], image, index)
-        updatePhotoProgress()
       } catch {
         const index = photos.indexOf(photo)
         if (index < 0) continue
