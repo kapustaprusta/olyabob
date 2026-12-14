@@ -64,7 +64,7 @@ const frame = byId('viewer-frame')
 // Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
 const thumbnails = new Map<string, HTMLImageElement>()
 const thumbnailLimit = 20
-// Keep only successfully decoded originals from the current story (up to ten).
+// Keep decoded originals for the lifetime of the album page, across story changes.
 const originals = new Map<string, HTMLImageElement>()
 const connection = (navigator as Navigator & { connection?: { saveData: boolean } }).connection
 let pendingPhoto: { original?: HTMLImageElement } | undefined
@@ -284,7 +284,6 @@ audioBadge.onclick = voice.toggle
 
 export function stopCard() {
   closeViewer()
-  originals.clear()
   photos = []
   swipe = undefined
   cancelPhoto()

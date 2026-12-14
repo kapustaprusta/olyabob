@@ -603,10 +603,11 @@ test('список и карточка загружают только мини�
   expect(large()).toEqual(['/full/2', '/full/1'])
 })
 
-test('загруженные оригиналы повторно открываются без миниатюры и индикатора до выхода из истории', async ({ page }) => {
+test('загруженные оригиналы повторно открываются без миниатюры и индикатора до перезагрузки альбома', async ({ page }) => {
   const photos = [1, 2].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i }))
   const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
-  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  const other = { ...fields, id: '2', palette: 1, photo: { url: '/full/3', thumbnailUrl: '/small/3' }, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story, other] }))
   await page.route('**/small/*', route => route.fulfill({ path: cake }))
   const requests: string[] = []
   await page.route('**/full/*', route => {
@@ -644,22 +645,38 @@ test('загруженные оригиналы повторно открыва�
   expect(await changes.jsonValue()).toEqual(['/full/1'])
   expect(await image.evaluate((el, original) => el === original, first)).toBe(true)
 
-  await page.keyboard.press('Escape')
-  await cover.click()
-  await expect(image).toHaveAttribute('src', '/full/1')
-  expect(await image.evaluate((el, original) => el === original, first)).toBe(true)
-  await page.keyboard.press('ArrowRight')
-  await expect(image).toHaveAttribute('src', '/full/2')
-  expect(await image.evaluate((el, original) => el === original, second)).toBe(true)
-  expect(await changes.jsonValue()).not.toContain('aria-busy')
-  expect(requests).toEqual(['/full/1', '/full/2'])
+  async function checkCachedPair() {
+    await cover.click()
+    await expect(image).toHaveAttribute('src', '/full/1')
+    expect(await image.evaluate((el, original) => el === original, first)).toBe(true)
+    await page.keyboard.press('ArrowRight')
+    await expect(image).toHaveAttribute('src', '/full/2')
+    expect(await image.evaluate((el, original) => el === original, second)).toBe(true)
+    expect(await changes.jsonValue()).not.toContain('aria-busy')
+  }
+
+  async function switchStory(id: string) {
+    await page.keyboard.press('Escape')
+    await page.getByText('К историям').click()
+    await page.locator(`#story-list a[href="#story/${id}"]`).click()
+  }
 
   await page.keyboard.press('Escape')
-  await page.getByText('К историям').click()
-  await page.locator('#story-list a').click()
+  await checkCachedPair()
+  expect(requests).toEqual(['/full/1', '/full/2'])
+
+  await switchStory('2')
+  await cover.click()
+  await expect(image).toHaveAttribute('src', '/full/3')
+  await changes.evaluate(log => { log.length = 0 })
+  await switchStory('1')
+  await checkCachedPair()
+  expect(requests).toEqual(['/full/1', '/full/2', '/full/3'])
+
+  await page.reload()
   await cover.click()
   await expect(image).toHaveAttribute('src', '/full/1')
-  expect(await image.evaluate((el, original) => el === original, first)).toBe(false)
+  expect(requests).toEqual(['/full/1', '/full/2', '/full/3', '/full/1'])
 })
 
 test('список готовит только соседние миниатюры видимых историй и учитывает экономию трафика', async ({ page }) => {
