@@ -804,6 +804,47 @@ test('карусель листается с клавиатуры, свайпо�
   await expect(page.locator('#photo-controls')).toBeHidden()
 })
 
+test('замена миниатюры на оригинал не сдвигает увеличенное фото, стрелки и номер', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 840 })
+  const photos = [1, 2].map(i => ({ url: '/full/' + i, thumbnailUrl: '/small/' + i, displayUrl: '/slide/' + i }))
+  const story = { ...fields, id: '1', palette: 0, photo: photos[0], photos, audio: null }
+  await page.route('**/api/album/olya/stories', route => route.fulfill({ json: [story] }))
+  const svg = (width: number, height: number) => ({
+    contentType: 'image/svg+xml',
+    body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%"/></svg>`,
+  })
+  await page.route('**/small/1', route => route.fulfill(svg(191, 240)))
+  await page.route('**/small/2', route => route.fulfill(svg(240, 135)))
+  const pending = new Map<string, Route>()
+  await page.route(/\/(slide|full)\/\d$/, route => { pending.set(new URL(route.request().url()).pathname, route) })
+
+  await page.goto('/album/olya#story/1', { waitUntil: 'domcontentloaded' })
+  const cover = page.locator('#cover-photo')
+  await expect(cover).toHaveAttribute('src', '/small/1')
+  await expect.poll(() => pending.has('/slide/1')).toBe(true)
+  await cover.click()
+  const viewer = page.getByRole('dialog')
+  const layout = () => viewer.evaluate(el =>
+    ['img', '#viewer-frame', '#photo-prev', '#photo-next', '#photo-position'].map(selector =>
+      el.querySelector(selector)!.getBoundingClientRect().toJSON()))
+  await page.evaluate(() => document.fonts.ready)
+  await pending.get('/slide/1')!.fulfill(svg(957, 1200))
+
+  // Resizing to a thumbnail rounds the shorter side to a whole pixel.
+  for (const [i, width, height] of [[1, 1914, 2400], [2, 2400, 1354]]) {
+    if (i === 2) await viewer.locator('#photo-next').click()
+    await expect(viewer.locator('img')).toHaveAttribute('src', '/small/' + i)
+    await expect(viewer.getByRole('status')).toHaveText(i + '/2')
+    await expect.poll(() => pending.has('/full/' + i)).toBe(true)
+    const before = await layout()
+    expect(Math.max(before[0].width, before[0].height)).toBeGreaterThan(600)
+    expect(before[0].width / before[0].height).toBeCloseTo(width / height, 1)
+    await pending.get('/full/' + i)!.fulfill(svg(width, height))
+    await expect(viewer.locator('img')).toHaveAttribute('src', '/full/' + i)
+    expect(await layout()).toEqual(before)
+  }
+})
+
 test('фото увеличивается на размытом фоне, после Esc карточка показывает выбранный кадр', async ({ page, browserName }) => {
   const viewport = { width: 960, height: 720 }
   await page.setViewportSize(viewport)

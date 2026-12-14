@@ -101,7 +101,13 @@ export function preloadNeighbors({ photos }: Story) {
   if (photos.length > 2) thumbnailFor(photos[photos.length - 1], 'low')
 }
 
+// Keep the first visible aspect ratio for this slide, including thumbnail rounding.
+function sizeViewer(image: HTMLImageElement) {
+  viewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight))
+}
+
 function displayPhoto(image: HTMLImageElement) {
+  if (viewer.open && visibleIndex !== index && !image.hidden) sizeViewer(image)
   visibleIndex = index
   image.alt = photos.length > 1 ? `Фото ${index + 1} из ${photos.length}` : 'Фото из истории'
   image.classList.toggle('is-portrait', image.naturalHeight > image.naturalWidth)
@@ -121,11 +127,12 @@ async function showPhoto(position: number) {
   // Enlarge the photo that was tapped, keeping its decoded pixels until the original arrives.
   const current = byId<HTMLImageElement>('cover-photo')
   const keep = viewer.open && visibleIndex === index && !current.hidden
-  if (keep && current.getAttribute('src') === url) {
+  if (keep) {
     counter.removeAttribute('aria-busy')
-    return
+    if (current.getAttribute('src') === url) return
+  } else {
+    counter.setAttribute('aria-busy', 'true')
   }
-  counter.setAttribute('aria-busy', 'true')
   const thumb = keep ? undefined : thumbnailFor(photo)
   let next = prefetched
   prefetched = undefined
@@ -152,8 +159,7 @@ async function showPhoto(position: number) {
   }
   if (pendingPhoto !== next) return
   pendingPhoto = undefined
-  if (next.hidden && keep) counter.removeAttribute('aria-busy')
-  else if (!next.hidden || byId('cover-photo') !== thumb) displayPhoto(next)
+  if (!next.hidden || (!keep && byId('cover-photo') !== thumb)) displayPhoto(next)
 
   // Only warm the next album slide, after the current one is ready.
   const following = photos[index + 1]?.displayUrl
@@ -202,7 +208,7 @@ export function enablePhotoViewer() {
   opener.append(photoTemplate)
   opener.hidden = false
   opener.onclick = event => {
-    const photo = byId('cover-photo')
+    const photo = byId<HTMLImageElement>('cover-photo')
     if (photo.hidden || (event.detail && swiped)) return
     opener.focus({ preventScroll: true })
     // Keep the card visible behind the blurred backdrop while the carousel moves into the dialog.
@@ -210,6 +216,7 @@ export function enablePhotoViewer() {
     snapshot.removeAttribute('id')
     snapshot.alt = ''
     opener.replaceChildren(snapshot)
+    sizeViewer(photo)
     byId('viewer-frame').append(photo, missing, controls)
     viewer.showModal()
     showPhoto(visibleIndex)

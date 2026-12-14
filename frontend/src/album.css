@@ -93,8 +93,8 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
 #viewer-frame { position: relative; cursor: default }
 #photo-viewer img {
   display: block;
-  max-width: 100cqw;
-  max-height: 100cqh;
+  width: min(100cqw, 100cqh * var(--photo-ratio));
+  aspect-ratio: var(--photo-ratio);
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 0 0 5px var(--paper), 0 12px 36px rgb(16 15 19 / 24%);
