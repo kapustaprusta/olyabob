@@ -18,7 +18,7 @@ const demoStories = [
     id: 'kolya', sender: 'Коли', recipient: 'Ольчику', title: 'Первый поезд к морю',
     message: 'Ты разбудила меня за одну остановку до моря и сунула в руку тёплый персик. Я так и не узнал, где ты его купила в шесть утра. Ольчик, с днём рождения! Давай следующим летом снова поедем в этом вагоне, у самого окна.',
     photo: trainPhoto,
-    audio: {kind: 'song', title: 'Alps', artist: 'Motorama', url: 'https://mmmotoramaaa.bandcamp.com/track/alps'},
+    audio: {kind: 'song', title: 'DIVA', artist: 'CREAM SODA', url: 'https://open.spotify.com/album/6OyOqMxm2E9OTschfVmYaG'},
   },
 ];
 
@@ -43,7 +43,7 @@ function storyRow(story, index) {
   if (!audio) return row;
   row.querySelector('.audio-label').textContent = audio.kind === 'voice'
     ? 'Голосовушка · ' + formatDuration(audio.duration)
-    : ['Песня', songTitle(audio)].filter(Boolean).join(' · ');
+    : songLabel(audio);
   return row;
 }
 

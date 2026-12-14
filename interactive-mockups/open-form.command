@@ -24,7 +24,7 @@ FORM = Path(__file__).resolve().with_name('friends-form.html')
 FORM_ASSETS = FORM.parent / 'friends-form'
 ALBUM = FORM.with_name('album.html')
 PAGES = {'/': FORM, '/album': ALBUM, '/album.html': ALBUM}
-TRACK_PATH = re.compile(r'/api/yandex-music/tracks/([0-9]{1,18})')
+MUSIC_PATH = re.compile(r'/api/yandex-music/(tracks|albums)/([0-9]{1,18})')
 STORIES_PATH = '/api/stories'
 MEDIA_PATH = re.compile(r'/api/stories/([0-9a-f-]{36})/(photo(?:-([2-9]|10))?|voice)')
 STORY_DB = Path.home() / 'Library' / 'Application Support' / 'olyabob' / 'stories.sqlite3'
@@ -36,11 +36,12 @@ MAX_STORY_BODY = (MAX_PHOTOS + 1) * MAX_ENCODED_SIZE + 1024 * 1024
 FORM_HEADER = 'X-Olyabob-Form'
 
 
-def fetch_track(track_id):
-    canonical_id = track_id.lstrip('0') or '0'
+def fetch_music(kind, item_id):
+    canonical_id = item_id.lstrip('0') or '0'
+    path = '/albums/' if kind == 'albums' else '/tracks/v2/tracks/'
     connection = HTTPSConnection('api.music.yandex.ru', timeout=4)
     try:
-        connection.request('GET', '/tracks/v2/tracks/' + canonical_id,
+        connection.request('GET', path + canonical_id,
                            headers={'Accept': 'application/json'})
         with connection.getresponse() as response:
             if response.status in (400, 404, 410):
@@ -50,29 +51,31 @@ def fetch_track(track_id):
             raw = response.read(256 * 1024 + 1)
             if len(raw) > 256 * 1024:
                 return 502, {}
-            track = json.loads(raw)
+            item = json.loads(raw)
     except (OSError, HTTPException, ValueError):
         return 502, {}
     finally:
         connection.close()
 
-    if not isinstance(track, dict) or str(track.get('id')) != canonical_id:
+    if kind == 'albums' and isinstance(item, dict):
+        item = item.get('result')
+    if not isinstance(item, dict) or str(item.get('id')) != canonical_id:
         return 502, {}
-    title = track.get('title')
+    title = item.get('title')
     if not isinstance(title, str) or not title.strip():
         return 502, {}
     title = title.strip()
-    version = track.get('version')
+    version = item.get('version')
     if isinstance(version, str) and version.strip() and version.strip().casefold() not in title.casefold():
         title += ' (' + version.strip() + ')'
-    artists = track.get('artists')
+    artists = item.get('artists')
     names = []
     if isinstance(artists, list):
         for artist in artists:
             name = artist.get('name') if isinstance(artist, dict) else None
             if isinstance(name, str) and name.strip():
                 names.append(name.strip())
-    return 200, {'id': track_id, 'title': title, 'artist': ', '.join(names)}
+    return 200, {'id': item_id, 'title': title, 'artist': ', '.join(names)}
 
 
 class AttachmentTooLarge(ValueError):
@@ -317,11 +320,11 @@ class AlbumHandler(BaseHTTPRequestHandler):
             else:
                 self.reply(200, *data, media=True)
             return
-        match = TRACK_PATH.fullmatch(self.path)
+        match = MUSIC_PATH.fullmatch(self.path)
         if not match:
             self.send_error(404)
             return
-        status, data = fetch_track(match[1])
+        status, data = fetch_music(match[1], match[2])
         self.reply(status, json.dumps(data, ensure_ascii=False).encode(), api=True)
 
     do_HEAD = do_GET
@@ -374,7 +377,7 @@ class AlbumHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         if self.local_request():
-            if self.path == STORIES_PATH or TRACK_PATH.fullmatch(self.path):
+            if self.path == STORIES_PATH or MUSIC_PATH.fullmatch(self.path):
                 self.reply(204, api=True)
             else:
                 self.send_error(404)
