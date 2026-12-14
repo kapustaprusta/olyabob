@@ -57,6 +57,7 @@ const (
 	backButton    = "Назад"
 	cancelButton  = "Отменить"
 	invite        = "Чтобы добавить историю, открой ссылку-приглашение в этот чат и нажми «Старт»."
+	songHint      = "Поддерживаются Spotify, Apple Music и Яндекс Музыка."
 )
 
 func Run(ctx context.Context, token, addKey string, stories submitter) {
@@ -175,7 +176,7 @@ func (b *bot) handle(ctx context.Context, m *message) error {
 		d.fields.Set(name, text)
 	case audio:
 		if !story.ValidField("song_url", text) {
-			return b.send(ctx, chat, "Пришли полную ссылку на песню с https:// или запиши голосовое сообщение.", skipButton, backButton)
+			return b.send(ctx, chat, "Пришли полную ссылку на песню с https:// или запиши голосовое сообщение.\n\n"+songHint, skipButton, backButton)
 		}
 		if v := m.Voice; v != nil && (v.Size > story.MaxFileSize || v.ID == "" || v.Duration < 0 || v.Duration > math.MaxInt32/1000) {
 			return b.send(ctx, chat, "Пришли голосовое до 20 МБ или пропусти этот шаг.", skipButton)
@@ -264,7 +265,7 @@ func (b *bot) prompt(ctx context.Context, chat int64, d *draft) error {
 	case photo:
 		return b.send(ctx, chat, "Пришли от 1 до 10 фотографий для истории по одной или альбомом. Выбери в Telegram отправку как фото.")
 	case audio:
-		return b.send(ctx, chat, "В истории может быть до 10 фото. Чтобы заменить их, нажми «Назад».\n\nКогда все фото отправлены, пришли ссылку на трек, запиши голосовое сообщение или выбери «Без аудио».", skipButton, backButton)
+		return b.send(ctx, chat, "В истории может быть до 10 фото. Чтобы заменить их, нажми «Назад».\n\nКогда все фото отправлены, пришли ссылку на трек, запиши голосовое сообщение или выбери «Без аудио».\n\n"+songHint, skipButton, backButton)
 	case greeting:
 		if d.fields.Get("message") == "" {
 			return b.send(ctx, chat, "Напиши поздравление для Оли. Можно в нескольких сообщениях, всего до 10 000 символов.")

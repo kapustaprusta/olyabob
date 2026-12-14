@@ -143,9 +143,17 @@ func TestReviewAndRetry(t *testing.T) {
 		message{Photo: []file{{ID: "big", Size: story.MaxFileSize + 1}}}, message{Text: "/skip"})
 	d := b.drafts[11]
 	require.Equal(t, photo, d.step)
-	b.answer(t, 11, message{Photo: []file{{ID: "image"}}}, message{Text: "не ссылка"}, message{Voice: &file{ID: "v", Size: story.MaxFileSize + 1}})
+	const services = "Spotify, Apple Music и Яндекс Музыка"
+	b.answer(t, 11, message{Photo: []file{{ID: "image"}}})
+	audioPrompt := tg.replies[len(tg.replies)-1]
+	require.Contains(t, audioPrompt, services)
+	b.answer(t, 11, message{Text: "не ссылка"})
+	require.Contains(t, tg.replies[len(tg.replies)-1], services)
+	b.answer(t, 11, message{Voice: &file{ID: "v", Size: story.MaxFileSize + 1}})
 	require.Equal(t, audio, d.step)
-	b.answer(t, 11, message{Voice: &file{ID: "v", Duration: 3}}, message{Text: "/back"}, message{Text: "https://example.com/song"})
+	b.answer(t, 11, message{Voice: &file{ID: "v", Duration: 3}}, message{Text: "/back"})
+	require.Equal(t, audioPrompt, tg.replies[len(tg.replies)-1])
+	b.answer(t, 11, message{Text: "https://example.com/song"})
 	require.Empty(t, d.voice)
 	require.False(t, d.fields.Has("voice_duration_ms"))
 	require.Equal(t, "https://example.com/song", d.fields.Get("song_url"))

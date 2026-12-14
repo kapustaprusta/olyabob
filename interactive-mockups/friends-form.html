@@ -54,7 +54,7 @@ button { cursor: pointer; font-family: inherit }
   #prototype-tools { position: absolute; top: 28px; left: calc(50% + 210px); padding: 0; background: transparent; border: 0 }
 }
 .upload { min-height: 54px; border-style: dashed }
-#photo-hint { margin: 4px 0 0; color: #575757; font-size: 12px; line-height: 18px }
+#photo-hint, #song-hint { margin: 4px 0 0; color: #575757; font-size: 12px; line-height: 18px }
 #photo-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
@@ -458,7 +458,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <button type="button" id="choose-voice" aria-pressed="false" aria-controls="voice-panel">Голосовое</button>
           </div>
           <div class="audio-panel" id="song-panel">
-            <input id="song" type="url" inputmode="url" autocomplete="url" aria-label="Ссылка на песню" placeholder="https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79">
+            <input id="song" aria-describedby="song-hint" type="url" inputmode="url" autocomplete="url" aria-label="Ссылка на песню" placeholder="https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79">
+            <p id="song-hint">Поддерживаются Spotify, Apple Music и Яндекс Музыка.</p>
           </div>
           <div class="audio-panel" id="voice-panel" hidden>
             <div id="voice-field" data-state="empty">

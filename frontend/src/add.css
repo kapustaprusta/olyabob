@@ -8,7 +8,7 @@ textarea { min-height: 168px; resize: vertical }
 input::placeholder, textarea::placeholder { color: #757575; opacity: 1 }
 .just-focused::placeholder { color: transparent }
 .upload { min-height: 54px; border-style: dashed }
-#photo-hint { margin: 4px 0 0; color: #575757; font-size: 12px; line-height: 18px }
+#photo-hint, #song-hint { margin: 4px 0 0; color: #575757; font-size: 12px; line-height: 18px }
 #photo-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));

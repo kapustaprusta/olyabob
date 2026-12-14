@@ -35,7 +35,8 @@
             <button type="button" id="choose-voice" aria-pressed="false" aria-controls="voice-panel">Голосовое</button>
           </div>
           <div class="audio-panel" id="song-panel">
-            <input id="song" aria-describedby="song-status" maxlength="2048" type="url" inputmode="url" autocomplete="off" aria-label="Ссылка на песню" placeholder="https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79">
+            <input id="song" aria-describedby="song-hint song-status" maxlength="2048" type="url" inputmode="url" autocomplete="off" aria-label="Ссылка на песню" placeholder="https://open.spotify.com/track/7gsOiVgS9JO6V2wU7KqY79">
+            <p id="song-hint">Поддерживаются Spotify, Apple Music и Яндекс Музыка.</p>
             <p class="field-error" id="song-status" role="alert"></p>
           </div>
           <div class="audio-panel" id="voice-panel" hidden>
