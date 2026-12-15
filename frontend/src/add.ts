@@ -1,5 +1,5 @@
 import { byId, closed, fileLimit, invalidLink, loadPage } from './main'
-import { musicService, renderCard, showSong, signature, songLink, stopCard, type Song, type Story } from './card'
+import { musicService, renderCard, showSong, songLink, stopCard, viewerState, type Song, type Story } from './card'
 import { recorder } from './recorder'
 import { createDraft, type Draft, type DraftPhoto } from './draft'
 import PhotoWorker from './photo.worker?worker&inline'
@@ -12,7 +12,6 @@ const editor = byId('story')
 const fields = editor.querySelector<HTMLElement>('.fields')!
 const preview = byId('preview')
 const confirmation = byId('confirmation')
-const confirmationPhoto = byId<HTMLImageElement>('confirmation-photo')
 const sender = byId<HTMLInputElement>('sender')
 const recipient = byId<HTMLInputElement>('recipient')
 const title = byId<HTMLInputElement>('title')
@@ -60,6 +59,7 @@ function changed() {
 }
 
 function show(screen: HTMLElement) {
+  if (screen !== editor) screen.querySelector('.submit-story')!.before(byId('card'))
   for (const step of [editor, preview, confirmation]) step.hidden = screen !== step
   const target = screen.querySelector('h1') ?? screen
   target.focus({ preventScroll: true })
@@ -393,14 +393,14 @@ back.onclick = () => {
 }
 
 window.addEventListener('popstate', () => {
-  if (!confirmation.hidden || !api) return
+  if (!confirmation.hidden || !api || history.state === viewerState) return
   if (submit.disabled) {
     // Keep the submitted values immutable until we know whether the server saved them.
     if (history.state !== previewState) history.pushState(previewState, '')
     return
   }
   if (history.state === previewState) {
-    void openPreview()
+    if (preview.hidden) void openPreview()
     return
   }
   request?.abort()
@@ -472,6 +472,7 @@ function uploadStory(body: FormData) {
 submit.onclick = async () => {
   if (submit.disabled || preview.hidden || !draft) return
   submit.disabled = back.disabled = true
+  byId('photo-open').inert = true
   submitStatus.textContent = ''
   submitLabel.textContent = 'Готовим историю…'
   try {
@@ -493,29 +494,25 @@ submit.onclick = async () => {
     if (status < 200 || status >= 300 || response?.id !== current.id) throw new Error('Story not confirmed')
     await storage.clear()
     history.replaceState(null, '')
-    confirmationPhoto.src = draft.photo.url
-    byId('confirmation-title').textContent = draft.title
-    byId('confirmation-sender').textContent = signature(draft.sender)
-    byId('confirmation-sender').hidden = false
-    stopCard()
+    // A retry can confirm an earlier submission with a different palette.
+    if (isPalette(response.palette)) draft.palette = response.palette
+    // The album keeps the resolved link and uses the standard voice waveform.
+    if (draft.audio?.kind === 'song' && draft.audio.resolvedUrl) draft.audio.url = draft.audio.resolvedUrl
+    if (draft.audio?.kind === 'voice') draft.audio = { ...draft.audio, wave: undefined }
     show(confirmation)
-    // Reset while the editor is hidden, so we don't save a new, empty draft.
-    for (const photo of photos.splice(0)) {
-      if (photo !== draft.photo) URL.revokeObjectURL(photo.url)
-    }
-    renderPhotos()
+    renderCard(draft)
+    photoList.replaceChildren()
     photoStatus.textContent = ''
     for (const field of [...required, song]) field.value = ''
     draft = undefined
     previous = undefined
-    voice.clear()
-    selectSong(true)
   } catch {
     submitStatus.textContent = 'Не удалось добавить историю. Попробуй ещё раз.'
   } finally {
     uploadProgress.hidden = true
     submitLabel.textContent = 'Добавить историю'
     submit.disabled = back.disabled = false
+    byId('photo-open').inert = false
   }
 }
 
@@ -528,8 +525,12 @@ loadPage('add', async base => {
     draftStatus.textContent = [restored, warning].filter(Boolean).join(' ')
   }
   byId('another-story').onclick = () => {
-    URL.revokeObjectURL(confirmationPhoto.src)
-    confirmationPhoto.removeAttribute('src')
+    // The confirmation card uses the local photos and recording until it closes.
+    stopCard()
+    for (const photo of photos.splice(0)) URL.revokeObjectURL(photo.url)
+    renderPhotos()
+    voice.clear()
+    selectSong(true)
     restored = ''
     showDraftStatus()
     show(editor)

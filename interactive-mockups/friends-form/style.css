@@ -20,7 +20,7 @@
 [hidden] { display: none !important }
 :root { color-scheme: light; font-family: "Golos Text", Arial, sans-serif; color: #252525 }
 body { margin: 0; background: white }
-main { position: relative; max-width: 390px; margin: auto }
+main { position: relative; container-type: inline-size; max-width: 390px; margin: auto }
 .watermark {
   position: absolute;
   inset: auto 0 7px;
@@ -144,9 +144,10 @@ button { cursor: pointer; font-family: inherit }
 #record-status { margin: 8px 0 0; font-size: 14px; line-height: 19px }
 #record-status:empty, #voice-field[hidden] + #record-status { margin: 0 }
 audio { display: block; width: 100%; margin-top: 8px }
-#preview {
+#preview, #confirmation {
   --paper: #fff9ed;
   --ink: #231e25;
+  --yellow: #ffe46a;
   --blue: #a9deea;
   color: var(--ink);
   background: var(--paper);
@@ -165,8 +166,7 @@ audio { display: block; width: 100%; margin-top: 8px }
   font: 800 14px/20px "Card Manrope", Arial, sans-serif;
   letter-spacing: -.01em;
 }
-#preview article, #preview figure { margin: 0 }
-#preview figure { position: relative; container-type: inline-size }
+:is(#preview, #confirmation) figure { margin: 0; position: relative; container-type: inline-size }
 .cover-media { position: relative; isolation: isolate; width: 100%; aspect-ratio: 390 / 420 }
 .cover-media::before {
   content: "";
@@ -349,17 +349,7 @@ audio { display: block; width: 100%; margin-top: 8px }
 #another-story { gap: 8px }
 .submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
 .submit-arrow img { display: block; width: 13.67px; height: 13.67px }
-#confirmation {
-  gap: 0;
-  padding: 51px 24px 28px;
-  color: #252525;
-  overflow-wrap: anywhere;
-  font-family: "Card Golos Text", Arial, sans-serif;
-}
+#confirmation { -webkit-font-smoothing: antialiased }
+#confirmation header { padding: 12px 24px 8px; overflow-wrap: anywhere }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation figure { margin: clamp(24px, 100svh - 540px, 103px) 0 24px }
-#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
-#confirmation figcaption { margin-top: 13px }
-#confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }

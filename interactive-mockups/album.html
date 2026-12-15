@@ -27,7 +27,7 @@
 [hidden] { display: none !important }
 :root { color-scheme: light; font-family: "Golos Text", Arial, sans-serif; color: #252525 }
 body { margin: 0; background: white }
-main { position: relative; max-width: 390px; margin: auto }
+main { position: relative; container-type: inline-size; max-width: 390px; margin: auto }
 .watermark {
   position: absolute;
   inset: auto 0 7px;
@@ -151,9 +151,10 @@ button { cursor: pointer; font-family: inherit }
 #record-status { margin: 8px 0 0; font-size: 14px; line-height: 19px }
 #record-status:empty, #voice-field[hidden] + #record-status { margin: 0 }
 audio { display: block; width: 100%; margin-top: 8px }
-#preview {
+#preview, #confirmation {
   --paper: #fff9ed;
   --ink: #231e25;
+  --yellow: #ffe46a;
   --blue: #a9deea;
   color: var(--ink);
   background: var(--paper);
@@ -172,8 +173,7 @@ audio { display: block; width: 100%; margin-top: 8px }
   font: 800 14px/20px "Card Manrope", Arial, sans-serif;
   letter-spacing: -.01em;
 }
-#preview article, #preview figure { margin: 0 }
-#preview figure { position: relative; container-type: inline-size }
+:is(#preview, #confirmation) figure { margin: 0; position: relative; container-type: inline-size }
 .cover-media { position: relative; isolation: isolate; width: 100%; aspect-ratio: 390 / 420 }
 .cover-media::before {
   content: "";
@@ -356,20 +356,10 @@ audio { display: block; width: 100%; margin-top: 8px }
 #another-story { gap: 8px }
 .submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
 .submit-arrow img { display: block; width: 13.67px; height: 13.67px }
-#confirmation {
-  gap: 0;
-  padding: 51px 24px 28px;
-  color: #252525;
-  overflow-wrap: anywhere;
-  font-family: "Card Golos Text", Arial, sans-serif;
-}
+#confirmation { -webkit-font-smoothing: antialiased }
+#confirmation header { padding: 12px 24px 8px; overflow-wrap: anywhere }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation figure { margin: clamp(24px, 100svh - 540px, 103px) 0 24px }
-#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
-#confirmation figcaption { margin-top: 13px }
-#confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }
 </style>
   <style>
 #cover { overflow-x: clip }
@@ -682,16 +672,16 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
   clip-path: none;
   background: url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI5LjQ4MjciIGhlaWdodD0iMjguMDM5OCIgdmlld0JveD0iMCAwIDI5LjQ4MjcgMjguMDM5OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggaWQ9IiYjMjA4OyYjMTQ1OyYjMjA5OyYjMTMxOyYjMjA4OyYjMTg4OyYjMjA4OyYjMTc2OyYjMjA4OyYjMTgyOyYjMjA4OyYjMTg5OyYjMjA4OyYjMTc2OyYjMjA5OyYjMTQzOyAmIzIwODsmIzE4MzsmIzIwODsmIzE3ODsmIzIwODsmIzE4MTsmIzIwODsmIzE4MzsmIzIwODsmIzE4MDsmIzIwODsmIzE3NjsiIGQ9Ik0xNC43NDE0IDBMMTguNzUwMSA5Ljk4MjVMMjkuNDgyOCAxMC43MTAyTDIxLjIyNzYgMTcuNjA3NUwyMy44NTIgMjguMDM5OEwxNC43NDE0IDIyLjMyTDUuNjMwNyAyOC4wMzk4TDguMjU1MTcgMTcuNjA3NUwwIDEwLjcxMDJMMTAuNzMyNyA5Ljk4MjVMMTQuNzQxNCAwWiIgZmlsbD0iI0ZGRTQ2QSIvPgo8L3N2Zz4K") top center / 95.1% auto no-repeat;
 }
-#preview[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
-#preview[data-tone="blue"] .cover-media::before { background: var(--blue) }
-#preview[data-tone="blue"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
+[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
+[data-tone="blue"] .cover-media::before { background: var(--blue) }
+[data-tone="blue"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: -2.5deg;
   left: 16.1538%;
   top: 16.6667%;
 }
-#preview[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
-#preview[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }
-#preview[data-tone="blue"] .wave-played { stop-color: var(--blue) }
+[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
+[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }
+[data-tone="blue"] .wave-played { stop-color: var(--blue) }
 #audio-badge { min-height: 44px }
 #audio-status { margin: 0 24px 12px; font-size: 15px; line-height: 21px }
 #audio-status:empty { margin: 0 }
@@ -1042,15 +1032,15 @@ function photoCarousel() {
 
   function cancelPhoto() {
     // The form owns its temporary image. Album requests are shared with the list.
-    if (!viewer) pendingPhoto?.removeAttribute('src');
+    if (pendingPhoto instanceof HTMLImageElement) pendingPhoto.removeAttribute('src');
     pendingPhoto = undefined;
     position.removeAttribute('aria-busy');
-    frame?.removeAttribute('aria-busy');
+    frame.removeAttribute('aria-busy');
   }
 
   function displayPhoto(image) {
     const current = document.getElementById('cover-photo');
-    if (viewer?.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
+    if (viewer.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
     visibleIndex = index;
     const next = image || photoTemplate;
     next.id = 'cover-photo';
@@ -1058,7 +1048,7 @@ function photoCarousel() {
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
     if (current !== next) current.replaceWith(next);
-    if (opener) opener.disabled = false;
+    opener.disabled = false;
     unavailable.hidden = !next.hidden;
     position.textContent = (index + 1) + '/' + photos.length;
   }
@@ -1067,7 +1057,7 @@ function photoCarousel() {
     cancelPhoto();
     index = (target + photos.length) % photos.length;
     const photo = photos[index];
-    if (!viewer) {
+    if (typeof photo === 'string') {
       const next = photoTemplate.cloneNode();
       pendingPhoto = next;
       next.src = photo;
@@ -1101,11 +1091,41 @@ function photoCarousel() {
     if (image || !keep) displayPhoto(image);
   }
 
-  function restorePhoto() {
+  function sizeViewer(image) {
+    viewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
+  }
+
+  function openPhotoViewer() {
+    if (viewer.open || opener.disabled || !photos.length) return;
+    const source = photos[visibleIndex];
+    const photo = document.getElementById('cover-photo');
+    opener.focus({preventScroll: true});
+    if (!photo.hidden) sizeViewer(photo);
+    if (!photo.hidden && (typeof source === 'string' || location.protocol === 'file:' ||
+        photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
+      const snapshot = photo.cloneNode();
+      snapshot.removeAttribute('id');
+      snapshot.alt = '';
+      opener.replaceChildren(snapshot);
+    }
+    unavailable.textContent = 'Фото недоступно';
+    frame.append(photo, unavailable, controls);
+    viewer.showModal();
+    showPhoto(visibleIndex);
+  }
+
+  function closePhotoViewer() {
+    if (!viewer.open) return;
     cancelPhoto();
     index = visibleIndex;
-    const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
-    if (thumbnail) displayPhoto(thumbnail);
+    if (typeof photos[index] !== 'string') {
+      const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
+      if (thumbnail) displayPhoto(thumbnail);
+    }
+    unavailable.textContent = 'Открыть фото';
+    opener.replaceChildren(document.getElementById('cover-photo'), unavailable);
+    document.getElementById('song-badge').before(controls);
+    viewer.close();
   }
 
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
@@ -1116,12 +1136,12 @@ function photoCarousel() {
     event.preventDefault();
     showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1));
   });
-  for (const area of [media, viewer].filter(Boolean)) {
+  for (const area of [media, viewer]) {
     area.onpointerdown = event => {
       swiped = false;
       if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(#photo-open), a')) return;
       swipe = event;
-      const capture = opener?.contains(event.target) ? opener : area;
+      const capture = opener.contains(event.target) ? opener : area;
       capture.setPointerCapture(event.pointerId);
     };
     area.onpointercancel = () => { swipe = null; };
@@ -1134,26 +1154,48 @@ function photoCarousel() {
       if (swiped) showPhoto(index + (dx > 0 ? -1 : 1));
     };
   }
-  if (opener) opener.onclick = event => {
+  const viewerState = 'photo-viewer';
+  opener.onclick = event => {
     if (event.detail && swiped) return;
-    openPhotoViewer(photos[visibleIndex]);
-    showPhoto(visibleIndex);
+    history.pushState(viewerState, '');
+    openPhotoViewer();
+  };
+  window.addEventListener('popstate', event => {
+    if (event.state !== viewerState) closePhotoViewer();
+    else if (opener.inert) history.back();
+    else openPhotoViewer();
+  });
+  if (history.state === viewerState) history.back();
+
+  let backdropPress;
+  viewer.addEventListener('pointerdown', event => {
+    backdropPress = event.isPrimary && event.target === viewer ? event : undefined;
+  });
+  viewer.onclick = event => {
+    if (!backdropPress || event.target !== viewer) return;
+    const {clientX, clientY} = event;
+    if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
+    if (document.elementFromPoint(clientX, clientY) === viewer) history.back();
+  };
+  viewer.oncancel = event => {
+    event.preventDefault();
+    history.back();
   };
 
   function showPhotos(items) {
     cancelPhoto();
     photos = items;
     swipe = null;
-    if (opener) opener.disabled = true;
+    opener.disabled = true;
     photoTemplate.hidden = unavailable.hidden = true;
     document.getElementById('cover-photo').replaceWith(photoTemplate);
     controls.hidden = photos.length < 2;
     position.textContent = '1/' + photos.length;
     if (photos.length) showPhoto(0);
   }
-  return {showPhotos, restorePhoto};
+  return {showPhotos, closePhotoViewer};
 }
-const {showPhotos, restorePhoto} = photoCarousel();
+const {showPhotos, closePhotoViewer} = photoCarousel();
 </script>
 <script>
 // The list, card and form use the same link even when metadata is unavailable.
@@ -1249,55 +1291,8 @@ const voiceError = 'Не удалось воспроизвести запись.
 const coverVoice = document.getElementById('cover-voice');
 const coverTime = document.getElementById('voice-duration');
 const waveStops = card.querySelectorAll('#cover-wave-progress stop');
-const photoOpen = document.getElementById('photo-open');
-const photoViewer = document.getElementById('photo-viewer');
-const photoControls = document.getElementById('photo-controls');
-const missingPhoto = cardMedia.querySelector('.photo-unavailable');
 let recordedSeconds = 0;
 let voiceStarted = false;
-
-function sizeViewer(image) {
-  photoViewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
-}
-
-function openPhotoViewer(source) {
-  const photo = document.getElementById('cover-photo');
-  photoOpen.focus({preventScroll: true});
-  if (!photo.hidden) sizeViewer(photo);
-  if (!photo.hidden && (location.protocol === 'file:' || photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
-    const snapshot = photo.cloneNode();
-    snapshot.removeAttribute('id');
-    snapshot.alt = '';
-    photoOpen.replaceChildren(snapshot);
-  }
-  missingPhoto.textContent = 'Фото недоступно';
-  document.getElementById('viewer-frame').append(photo, missingPhoto, photoControls);
-  photoViewer.showModal();
-}
-
-function closePhotoViewer() {
-  if (!photoViewer.open) return;
-  restorePhoto();
-  missingPhoto.textContent = 'Открыть фото';
-  photoOpen.replaceChildren(document.getElementById('cover-photo'), missingPhoto);
-  songBadge.before(photoControls);
-  photoViewer.close();
-}
-
-let backdropPress;
-photoViewer.addEventListener('pointerdown', event => {
-  backdropPress = event.isPrimary && event.target === photoViewer ? event : undefined;
-});
-photoViewer.onclick = event => {
-  if (!backdropPress || event.target !== photoViewer) return;
-  const {clientX, clientY} = event;
-  if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
-  if (document.elementFromPoint(clientX, clientY) === photoViewer) closePhotoViewer();
-};
-photoViewer.oncancel = event => {
-  event.preventDefault();
-  closePhotoViewer();
-};
 
 function fitCaption() {
   if (!cardMedia.clientHeight) return;

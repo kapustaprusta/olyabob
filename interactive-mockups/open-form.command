@@ -246,9 +246,14 @@ def store_story(path, story_id, card, photos, voice):
         if result.rowcount:
             db.executemany('INSERT INTO extra_photos (story_id, number, photo) VALUES (?, ?, ?)',
                            ((story_id, i, photo) for i, photo in enumerate(photos[1:], 2)))
-            return 201
-        previous, = db.execute('SELECT signature FROM stories WHERE id = ?', (story_id,)).fetchone()
-        return 200 if previous == signature else 409
+        else:
+            previous, = db.execute('SELECT signature FROM stories WHERE id = ?', (story_id,)).fetchone()
+            if previous != signature:
+                return 409, {}
+        # Match the album's colour even when a previous submission is retried.
+        index, = db.execute('''SELECT count(*) FROM stories WHERE (created_at, rowid) <
+                               (SELECT created_at, rowid FROM stories WHERE id = ?)''', (story_id,)).fetchone()
+        return (201 if result.rowcount else 200), {'id': story_id, 'index': index}
 
 
 def read_stories(path, media):
@@ -425,11 +430,10 @@ class AlbumHandler(BaseHTTPRequestHandler):
             self.reply(503, b'{}', api=True)
             return
         try:
-            status = store_story(getattr(self.server, 'story_db', STORY_DB), *story)
+            status, receipt = store_story(getattr(self.server, 'story_db', STORY_DB), *story)
         except (sqlite3.Error, OSError):
             self.reply(503, b'{}', api=True)
             return
-        receipt = {'id': story[0]} if status in (200, 201) else {}
         self.reply(status, json.dumps(receipt).encode(), api=True)
 
     def do_OPTIONS(self):

@@ -63,60 +63,6 @@ main { background: var(--paper) }
 }
 
 #detail #preview { padding-top: 0 }
-#photo-open { border: 0; padding: 0; border-radius: 6px; background: none; cursor: zoom-in }
-#photo-open:disabled { display: none }
-#photo-open .photo-unavailable { inset: 0; color: var(--ink); background: var(--paper); border-radius: 6px }
-#photo-open:focus-visible { outline-offset: 6px }
-#photo-open img { display: block; width: 100%; height: 100% }
-:root:has(#photo-viewer[open]) { overflow: hidden }
-#photo-viewer {
-  position: fixed;
-  container-type: size;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  padding-inline: clamp(20px, 5vw, 88px);
-  padding-block: min(14dvh, clamp(64px, 9dvh, 100px));
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: white;
-  cursor: zoom-out;
-  touch-action: pan-y pinch-zoom;
-}
-/* WebKit may skip backdrop-filter on ::backdrop. Modal dialogs render above the filtered page. */
-body:has(#photo-viewer[open]) { filter: blur(8px) }
-#photo-viewer::backdrop { background: rgb(25 20 30 / 48%) }
-#photo-viewer[open] { display: flex; align-items: center; justify-content: center }
-#photo-viewer:focus { outline: none }
-#viewer-frame { position: relative; cursor: default }
-#viewer-frame[aria-busy]::after {
-  --ring-size: 24px;
-  --shade: rgb(16 15 19 / 60%);
-  inset: 0;
-  margin: auto;
-  background: var(--shade);
-  box-shadow: 0 0 0 10px var(--shade);
-}
-#viewer-frame[aria-busy] .photo-unavailable { visibility: hidden }
-#photo-viewer img {
-  display: block;
-  width: min(100cqw, 100cqh * var(--photo-ratio));
-  aspect-ratio: var(--photo-ratio);
-  object-fit: contain;
-  border-radius: 12px;
-  box-shadow: 0 0 0 5px var(--paper), 0 12px 36px rgb(16 15 19 / 24%);
-}
-#photo-viewer .photo-unavailable {
-  position: static;
-  width: min(350px, 100cqw);
-  height: min(350px, 100cqh);
-  pointer-events: none;
-}
-#photo-viewer #photo-controls { position: absolute; inset: 0 }
-#photo-viewer button:focus-visible { outline-color: white }
 #detail.pointer-focus :is(#photo-open, #photo-controls button):focus { outline: none }
 .back-bar {
   position: sticky;

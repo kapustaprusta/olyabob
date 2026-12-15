@@ -33,55 +33,8 @@ const voiceError = 'Не удалось воспроизвести запись.
 const coverVoice = document.getElementById('cover-voice');
 const coverTime = document.getElementById('voice-duration');
 const waveStops = card.querySelectorAll('#cover-wave-progress stop');
-const photoOpen = document.getElementById('photo-open');
-const photoViewer = document.getElementById('photo-viewer');
-const photoControls = document.getElementById('photo-controls');
-const missingPhoto = cardMedia.querySelector('.photo-unavailable');
 let recordedSeconds = 0;
 let voiceStarted = false;
-
-function sizeViewer(image) {
-  photoViewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
-}
-
-function openPhotoViewer(source) {
-  const photo = document.getElementById('cover-photo');
-  photoOpen.focus({preventScroll: true});
-  if (!photo.hidden) sizeViewer(photo);
-  if (!photo.hidden && (location.protocol === 'file:' || photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
-    const snapshot = photo.cloneNode();
-    snapshot.removeAttribute('id');
-    snapshot.alt = '';
-    photoOpen.replaceChildren(snapshot);
-  }
-  missingPhoto.textContent = 'Фото недоступно';
-  document.getElementById('viewer-frame').append(photo, missingPhoto, photoControls);
-  photoViewer.showModal();
-}
-
-function closePhotoViewer() {
-  if (!photoViewer.open) return;
-  restorePhoto();
-  missingPhoto.textContent = 'Открыть фото';
-  photoOpen.replaceChildren(document.getElementById('cover-photo'), missingPhoto);
-  songBadge.before(photoControls);
-  photoViewer.close();
-}
-
-let backdropPress;
-photoViewer.addEventListener('pointerdown', event => {
-  backdropPress = event.isPrimary && event.target === photoViewer ? event : undefined;
-});
-photoViewer.onclick = event => {
-  if (!backdropPress || event.target !== photoViewer) return;
-  const {clientX, clientY} = event;
-  if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
-  if (document.elementFromPoint(clientX, clientY) === photoViewer) closePhotoViewer();
-};
-photoViewer.oncancel = event => {
-  event.preventDefault();
-  closePhotoViewer();
-};
 
 function fitCaption() {
   if (!cardMedia.clientHeight) return;

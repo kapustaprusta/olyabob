@@ -1,5 +1,5 @@
 import { byId, loadPage } from './main'
-import { enablePhotoViewer, musicLabel, musicService, preloadNeighbors, preloadOriginals, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
+import { musicLabel, musicService, preloadNeighbors, preloadOriginals, renderCard, signature, songLink, stopCard, thumbnailUrl, type Story } from './card'
 import { durationLabel } from './player'
 import { applyPalette } from './palettes'
 import '../../interactive-mockups/album/collage.css'
@@ -45,7 +45,6 @@ function storyRow(story: AlbumStory) {
 }
 
 function openAlbum() {
-  enablePhotoViewer()
   const portrait = byId<HTMLImageElement>('album-portrait')
   const collage = cover.querySelector<HTMLElement>('.collage')!
   collage.style.visibility = 'hidden'

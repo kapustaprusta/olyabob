@@ -17,15 +17,15 @@ function photoCarousel() {
 
   function cancelPhoto() {
     // The form owns its temporary image. Album requests are shared with the list.
-    if (!viewer) pendingPhoto?.removeAttribute('src');
+    if (pendingPhoto instanceof HTMLImageElement) pendingPhoto.removeAttribute('src');
     pendingPhoto = undefined;
     position.removeAttribute('aria-busy');
-    frame?.removeAttribute('aria-busy');
+    frame.removeAttribute('aria-busy');
   }
 
   function displayPhoto(image) {
     const current = document.getElementById('cover-photo');
-    if (viewer?.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
+    if (viewer.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
     visibleIndex = index;
     const next = image || photoTemplate;
     next.id = 'cover-photo';
@@ -33,7 +33,7 @@ function photoCarousel() {
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
     if (current !== next) current.replaceWith(next);
-    if (opener) opener.disabled = false;
+    opener.disabled = false;
     unavailable.hidden = !next.hidden;
     position.textContent = (index + 1) + '/' + photos.length;
   }
@@ -42,7 +42,7 @@ function photoCarousel() {
     cancelPhoto();
     index = (target + photos.length) % photos.length;
     const photo = photos[index];
-    if (!viewer) {
+    if (typeof photo === 'string') {
       const next = photoTemplate.cloneNode();
       pendingPhoto = next;
       next.src = photo;
@@ -76,11 +76,41 @@ function photoCarousel() {
     if (image || !keep) displayPhoto(image);
   }
 
-  function restorePhoto() {
+  function sizeViewer(image) {
+    viewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
+  }
+
+  function openPhotoViewer() {
+    if (viewer.open || opener.disabled || !photos.length) return;
+    const source = photos[visibleIndex];
+    const photo = document.getElementById('cover-photo');
+    opener.focus({preventScroll: true});
+    if (!photo.hidden) sizeViewer(photo);
+    if (!photo.hidden && (typeof source === 'string' || location.protocol === 'file:' ||
+        photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
+      const snapshot = photo.cloneNode();
+      snapshot.removeAttribute('id');
+      snapshot.alt = '';
+      opener.replaceChildren(snapshot);
+    }
+    unavailable.textContent = 'Фото недоступно';
+    frame.append(photo, unavailable, controls);
+    viewer.showModal();
+    showPhoto(visibleIndex);
+  }
+
+  function closePhotoViewer() {
+    if (!viewer.open) return;
     cancelPhoto();
     index = visibleIndex;
-    const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
-    if (thumbnail) displayPhoto(thumbnail);
+    if (typeof photos[index] !== 'string') {
+      const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
+      if (thumbnail) displayPhoto(thumbnail);
+    }
+    unavailable.textContent = 'Открыть фото';
+    opener.replaceChildren(document.getElementById('cover-photo'), unavailable);
+    document.getElementById('song-badge').before(controls);
+    viewer.close();
   }
 
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
@@ -91,12 +121,12 @@ function photoCarousel() {
     event.preventDefault();
     showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1));
   });
-  for (const area of [media, viewer].filter(Boolean)) {
+  for (const area of [media, viewer]) {
     area.onpointerdown = event => {
       swiped = false;
       if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(#photo-open), a')) return;
       swipe = event;
-      const capture = opener?.contains(event.target) ? opener : area;
+      const capture = opener.contains(event.target) ? opener : area;
       capture.setPointerCapture(event.pointerId);
     };
     area.onpointercancel = () => { swipe = null; };
@@ -109,23 +139,45 @@ function photoCarousel() {
       if (swiped) showPhoto(index + (dx > 0 ? -1 : 1));
     };
   }
-  if (opener) opener.onclick = event => {
+  const viewerState = 'photo-viewer';
+  opener.onclick = event => {
     if (event.detail && swiped) return;
-    openPhotoViewer(photos[visibleIndex]);
-    showPhoto(visibleIndex);
+    history.pushState(viewerState, '');
+    openPhotoViewer();
+  };
+  window.addEventListener('popstate', event => {
+    if (event.state !== viewerState) closePhotoViewer();
+    else if (opener.inert) history.back();
+    else openPhotoViewer();
+  });
+  if (history.state === viewerState) history.back();
+
+  let backdropPress;
+  viewer.addEventListener('pointerdown', event => {
+    backdropPress = event.isPrimary && event.target === viewer ? event : undefined;
+  });
+  viewer.onclick = event => {
+    if (!backdropPress || event.target !== viewer) return;
+    const {clientX, clientY} = event;
+    if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
+    if (document.elementFromPoint(clientX, clientY) === viewer) history.back();
+  };
+  viewer.oncancel = event => {
+    event.preventDefault();
+    history.back();
   };
 
   function showPhotos(items) {
     cancelPhoto();
     photos = items;
     swipe = null;
-    if (opener) opener.disabled = true;
+    opener.disabled = true;
     photoTemplate.hidden = unavailable.hidden = true;
     document.getElementById('cover-photo').replaceWith(photoTemplate);
     controls.hidden = photos.length < 2;
     position.textContent = '1/' + photos.length;
     if (photos.length) showPhoto(0);
   }
-  return {showPhotos, restorePhoto};
+  return {showPhotos, closePhotoViewer};
 }
-const {showPhotos, restorePhoto} = photoCarousel();
+const {showPhotos, closePhotoViewer} = photoCarousel();

@@ -27,7 +27,7 @@
 [hidden] { display: none !important }
 :root { color-scheme: light; font-family: "Golos Text", Arial, sans-serif; color: #252525 }
 body { margin: 0; background: white }
-main { position: relative; max-width: 390px; margin: auto }
+main { position: relative; container-type: inline-size; max-width: 390px; margin: auto }
 .watermark {
   position: absolute;
   inset: auto 0 7px;
@@ -151,9 +151,10 @@ button { cursor: pointer; font-family: inherit }
 #record-status { margin: 8px 0 0; font-size: 14px; line-height: 19px }
 #record-status:empty, #voice-field[hidden] + #record-status { margin: 0 }
 audio { display: block; width: 100%; margin-top: 8px }
-#preview {
+#preview, #confirmation {
   --paper: #fff9ed;
   --ink: #231e25;
+  --yellow: #ffe46a;
   --blue: #a9deea;
   color: var(--ink);
   background: var(--paper);
@@ -172,8 +173,7 @@ audio { display: block; width: 100%; margin-top: 8px }
   font: 800 14px/20px "Card Manrope", Arial, sans-serif;
   letter-spacing: -.01em;
 }
-#preview article, #preview figure { margin: 0 }
-#preview figure { position: relative; container-type: inline-size }
+:is(#preview, #confirmation) figure { margin: 0; position: relative; container-type: inline-size }
 .cover-media { position: relative; isolation: isolate; width: 100%; aspect-ratio: 390 / 420 }
 .cover-media::before {
   content: "";
@@ -356,20 +356,130 @@ audio { display: block; width: 100%; margin-top: 8px }
 #another-story { gap: 8px }
 .submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
 .submit-arrow img { display: block; width: 13.67px; height: 13.67px }
-#confirmation {
-  gap: 0;
-  padding: 51px 24px 28px;
-  color: #252525;
-  overflow-wrap: anywhere;
-  font-family: "Card Golos Text", Arial, sans-serif;
-}
+#confirmation { -webkit-font-smoothing: antialiased }
+#confirmation header { padding: 12px 24px 8px; overflow-wrap: anywhere }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation figure { margin: clamp(24px, 100svh - 540px, 103px) 0 24px }
-#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
-#confirmation figcaption { margin-top: 13px }
-#confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Card Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }
+</style>
+  <style>
+/* The album shares the form preview's photo, typography and audio stickers. */
+#preview .back { text-decoration: none }
+#photo-open { border: 0; padding: 0; border-radius: 6px; background: none; cursor: zoom-in }
+#photo-open:disabled { display: none }
+#photo-open .photo-unavailable { inset: 0; color: var(--ink); background: var(--paper); border-radius: 6px }
+#photo-open:focus-visible { outline-offset: 6px }
+#photo-open img { display: block; width: 100%; height: 100% }
+:root:has(#photo-viewer[open]) { overflow: hidden }
+#photo-viewer {
+  position: fixed;
+  container-type: size;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding-inline: clamp(20px, 5vw, 88px);
+  padding-block: min(14dvh, clamp(64px, 9dvh, 100px));
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: white;
+  cursor: zoom-out;
+  touch-action: pan-y pinch-zoom;
+}
+/* WebKit may skip backdrop-filter on ::backdrop. Modal dialogs render above the filtered page. */
+body:has(#photo-viewer[open]) { filter: blur(8px) }
+#photo-viewer::backdrop { background: rgb(25 20 30 / 48%) }
+#photo-viewer[open] { display: flex; align-items: center; justify-content: center }
+#photo-viewer:focus { outline: none }
+#viewer-frame { position: relative; cursor: default }
+:where(.print, #photo-position)::before, #viewer-frame::after { opacity: 0 }
+:where(.print, #photo-position)[aria-busy]::before,
+#viewer-frame[aria-busy]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: var(--ring-size, 18px);
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: photo-loading .8s linear .15s infinite;
+}
+@keyframes photo-loading {
+  from { opacity: 1 }
+  to { opacity: 1; transform: rotate(1turn) }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.print, #photo-position)[aria-busy]::before,
+  #viewer-frame[aria-busy]::after {
+    animation-duration: 0s;
+    animation-iteration-count: 1;
+    animation-fill-mode: forwards;
+  }
+}
+#photo-position::before { left: 7px; --ring-size: 9px }
+#photo-position[aria-busy] { padding-left: 25px; transition: padding-left 0s .15s }
+#viewer-frame[aria-busy]::after {
+  --ring-size: 24px;
+  --shade: rgb(16 15 19 / 60%);
+  inset: 0;
+  margin: auto;
+  background: var(--shade);
+  box-shadow: 0 0 0 10px var(--shade);
+}
+#viewer-frame[aria-busy] .photo-unavailable { visibility: hidden }
+#photo-viewer img {
+  display: block;
+  width: min(100cqw, 100cqh * var(--photo-ratio));
+  aspect-ratio: var(--photo-ratio);
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 0 0 5px var(--paper), 0 12px 36px rgb(16 15 19 / 24%);
+}
+#photo-viewer .photo-unavailable {
+  position: static;
+  width: min(350px, 100cqw);
+  height: min(350px, 100cqh);
+  pointer-events: none;
+}
+#photo-viewer #photo-controls { position: absolute; inset: 0 }
+#photo-viewer button:focus-visible { outline-color: white }
+#detail.pointer-focus :is(#photo-open, #photo-controls button):focus { outline: none }
+.cover-burst {
+  left: 33.3333%;
+  top: 7.619%;
+  width: 56.4103%;
+  aspect-ratio: 220 / 180;
+  background: url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIyMCIgaGVpZ2h0PSIxODAiIHZpZXdCb3g9IjAgMCAyMjAgMTgwIiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPgo8ZyBpZD0iJiMyMDg7JiMxNDQ7JiMyMDg7JiMxOTE7JiMyMDg7JiMxOTE7JiMyMDg7JiMxODc7JiMyMDg7JiMxODQ7JiMyMDg7JiMxODY7JiMyMDg7JiMxNzY7JiMyMDk7JiMxMzQ7JiMyMDg7JiMxODQ7JiMyMDk7JiMxNDM7ICYjMTk0OyYjMTgzOyAmIzIwODsmIzE3OTsmIzIwODsmIzE5MDsmIzIwODsmIzE4NzsmIzIwOTsmIzEzMTsmIzIwODsmIzE3NzsmIzIwODsmIzE3NjsmIzIwOTsmIzE0MzsgJiMyMDg7JiMxNzg7JiMyMDk7JiMxMjk7JiMyMDg7JiMxOTE7JiMyMDk7JiMxMzk7JiMyMDk7JiMxMzY7JiMyMDg7JiMxODY7JiMyMDg7JiMxNzY7Ij4KPHBhdGggaWQ9InBhcGVyLXN0YXJidXJzdCIgZD0iTTkxIDhMMTE1IDU0TDE1MSAxOUwxNDUgNjZMMTk0IDQ4TDE2MiA4NEwyMTEgOTRMMTU4IDEwOEwxODMgMTM3TDEzOSAxMjRMMTQ3IDE2OUwxMTMgMTMyTDk2IDE1Nkw4MiAxMjhMNDQgMTcwTDU5IDExNEw5IDEwOEw2MiA4NUwyMyA0MEw4MCA2MUw5MSA4WiIgZmlsbD0iI0E5REVFQSIvPgo8L2c+Cjwvc3ZnPgo=") center / contain no-repeat;
+}
+.star {
+  clip-path: none;
+  background: url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI5LjQ4MjciIGhlaWdodD0iMjguMDM5OCIgdmlld0JveD0iMCAwIDI5LjQ4MjcgMjguMDM5OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggaWQ9IiYjMjA4OyYjMTQ1OyYjMjA5OyYjMTMxOyYjMjA4OyYjMTg4OyYjMjA4OyYjMTc2OyYjMjA4OyYjMTgyOyYjMjA4OyYjMTg5OyYjMjA4OyYjMTc2OyYjMjA5OyYjMTQzOyAmIzIwODsmIzE4MzsmIzIwODsmIzE3ODsmIzIwODsmIzE4MTsmIzIwODsmIzE4MzsmIzIwODsmIzE4MDsmIzIwODsmIzE3NjsiIGQ9Ik0xNC43NDE0IDBMMTguNzUwMSA5Ljk4MjVMMjkuNDgyOCAxMC43MTAyTDIxLjIyNzYgMTcuNjA3NUwyMy44NTIgMjguMDM5OEwxNC43NDE0IDIyLjMyTDUuNjMwNyAyOC4wMzk4TDguMjU1MTcgMTcuNjA3NUwwIDEwLjcxMDJMMTAuNzMyNyA5Ljk4MjVMMTQuNzQxNCAwWiIgZmlsbD0iI0ZGRTQ2QSIvPgo8L3N2Zz4K") top center / 95.1% auto no-repeat;
+}
+[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
+[data-tone="blue"] .cover-media::before { background: var(--blue) }
+[data-tone="blue"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
+  --photo-angle: -2.5deg;
+  left: 16.1538%;
+  top: 16.6667%;
+}
+[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
+[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }
+[data-tone="blue"] .wave-played { stop-color: var(--blue) }
+#audio-badge { min-height: 44px }
+#audio-status { margin: 0 24px 12px; font-size: 15px; line-height: 21px }
+#audio-status:empty { margin: 0 }
+#card-title { font-size: clamp(26px, (100cqw - 48px) / 9, 38px); line-height: 1.158 }
+@media (hover: hover) {
+  #preview .back:hover { text-decoration: underline; text-underline-offset: 3px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #detail { animation: appear .2s ease-out }
+  .cover-badge { transition: translate .18s ease, box-shadow .18s ease }
+  .cover-badge:is(:focus-visible, :hover) { translate: 0 -2px; box-shadow: 0 4px 5px rgb(35 30 37 / 19%) }
+  .cover-badge:active { translate: 0 1px }
+}
 </style>
   <script type="text/plain" id="font-licenses">
 Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
@@ -529,12 +639,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         К истории
       </button>
-      <article>
+      <article id="card">
         <figure>
           <div class="cover-media">
-            <svg class="cover-burst" viewBox="0 0 202 162" aria-hidden="true"><path fill="currentColor" d="M82 0L106 46L142 11L136 58L185 40L153 76L202 86L149 100L174 129L130 116L138 161L104 124L87 148L73 120L35 162L50 106L0 100L53 77L14 32L71 53Z"/></svg>
-            <img id="cover-photo" alt="Фото из истории" draggable="false">
-            <span class="photo-unavailable" hidden>Фото недоступно</span>
+            <span class="cover-burst" aria-hidden="true"></span>
+            <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer" disabled>
+              <img id="cover-photo" alt="Фото из истории" draggable="false" hidden>
+              <span class="photo-unavailable" hidden>Открыть фото</span>
+            </button>
             <span class="star star-left" aria-hidden="true"></span>
             <span class="star star-small" aria-hidden="true"></span>
             <span class="star star-right" aria-hidden="true"></span>
@@ -557,12 +669,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             </a>
             <button type="button" id="audio-badge" class="cover-badge" aria-controls="cover-voice" hidden>
               <span class="play-icon" aria-hidden="true"></span>
-              <span><strong>Голосовушка</strong><span class="voice-info"><svg id="cover-wave" viewBox="0 0 64 32" width="58" height="12" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cover-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="64" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs><path fill="none" stroke="url(#cover-wave-progress)" stroke-width="2.4" stroke-linecap="round"/></svg><small id="voice-duration"></small></span></span>
+              <span>
+                <strong>Голосовушка</strong>
+                <span class="voice-info">
+                  <svg id="cover-wave" viewBox="0 0 64 32" width="58" height="12" preserveAspectRatio="none" aria-hidden="true">
+                    <defs><linearGradient id="cover-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="64" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs>
+                    <path fill="none" stroke="url(#cover-wave-progress)" stroke-width="2.4" stroke-linecap="round" d="M2 6.94v18.13M6 13.77v4.45M10 7.69v16.61M14 7.41v17.18M18 6.41v19.17M22 11.35v9.31M26 7.95v16.09M30 7.32v17.37M34 9.38v13.24M38 8.47v15.05M42 8.40v15.20M46 9.13v13.74M50 11.60v8.81M54 6.44v19.12M58 8.06v15.88M62 9.39v13.21"/>
+                  </svg>
+                  <small id="voice-duration"></small>
+                </span>
+              </span>
             </button>
             <audio id="cover-voice" preload="metadata" hidden></audio>
           </div>
           <figcaption id="caption"></figcaption>
         </figure>
+        <dialog id="photo-viewer" aria-label="Просмотр фото" aria-description="Чтобы закрыть просмотр, нажми за пределами фото или используй клавишу Escape." autofocus>
+          <div id="viewer-frame"></div>
+        </dialog>
         <h2 id="card-title"></h2>
         <p id="card-message"></p>
       </article>
@@ -576,19 +700,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </section>
 
     <section id="confirmation" class="screen" aria-labelledby="confirmation-heading" hidden>
-      <p id="confirmation-greeting">Спасибо!</p>
-      <h1 id="confirmation-heading" tabindex="-1">Твоя история<br>в альбоме</h1>
-      <figure>
-        <img id="confirmation-photo" alt="Фото из твоей истории">
-        <figcaption>
-          <p id="confirmation-title" hidden></p>
-          <p id="confirmation-sender" hidden></p>
-        </figcaption>
-      </figure>
-      <button type="button" class="primary" id="another-story">
-        Добавить новую историю
-        <span class="submit-arrow" aria-hidden="true"><img src="data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjEzLjY2NjciIGhlaWdodD0iMTMuNjY2NyIgdmlld0JveD0iMCAwIDEzLjY2NjcgMTMuNjY2NyIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggaWQ9Ikljb24iIGQ9Ik0xIDYuODMzMzNIMTIuNjY2N002LjgzMzMzIDEyLjY2NjdMMTIuNjY2NyA2LjgzMzMzTDYuODMzMzMgMSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZT0id2hpdGUiLz4KPC9zdmc+Cg==" alt=""></span>
-      </button>
+      <header>
+        <p id="confirmation-greeting">Спасибо!</p>
+        <h1 id="confirmation-heading" tabindex="-1">Твоя история<br>в альбоме</h1>
+      </header>
+      <div class="submit-story">
+        <button type="button" class="primary" id="another-story">
+          Добавить новую историю
+          <span class="submit-arrow" aria-hidden="true"><img src="data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjEzLjY2NjciIGhlaWdodD0iMTMuNjY2NyIgdmlld0JveD0iMCAwIDEzLjY2NjcgMTMuNjY2NyIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggaWQ9Ikljb24iIGQ9Ik0xIDYuODMzMzNIMTIuNjY2N002LjgzMzMzIDEyLjY2NjdMMTIuNjY2NyA2LjgzMzMzTDYuODMzMzMgMSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZT0id2hpdGUiLz4KPC9zdmc+Cg==" alt=""></span>
+        </button>
+      </div>
     </section>
     <footer class="watermark">© олл гуд inc.</footer>
   </main>
@@ -612,15 +733,15 @@ function photoCarousel() {
 
   function cancelPhoto() {
     // The form owns its temporary image. Album requests are shared with the list.
-    if (!viewer) pendingPhoto?.removeAttribute('src');
+    if (pendingPhoto instanceof HTMLImageElement) pendingPhoto.removeAttribute('src');
     pendingPhoto = undefined;
     position.removeAttribute('aria-busy');
-    frame?.removeAttribute('aria-busy');
+    frame.removeAttribute('aria-busy');
   }
 
   function displayPhoto(image) {
     const current = document.getElementById('cover-photo');
-    if (viewer?.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
+    if (viewer.open && image && (visibleIndex !== index || current.hidden)) sizeViewer(image);
     visibleIndex = index;
     const next = image || photoTemplate;
     next.id = 'cover-photo';
@@ -628,7 +749,7 @@ function photoCarousel() {
     next.alt = controls.hidden ? 'Фото из истории' : 'Фото ' + (index + 1) + ' из ' + photos.length;
     next.classList.toggle('is-portrait', next.naturalHeight > next.naturalWidth);
     if (current !== next) current.replaceWith(next);
-    if (opener) opener.disabled = false;
+    opener.disabled = false;
     unavailable.hidden = !next.hidden;
     position.textContent = (index + 1) + '/' + photos.length;
   }
@@ -637,7 +758,7 @@ function photoCarousel() {
     cancelPhoto();
     index = (target + photos.length) % photos.length;
     const photo = photos[index];
-    if (!viewer) {
+    if (typeof photo === 'string') {
       const next = photoTemplate.cloneNode();
       pendingPhoto = next;
       next.src = photo;
@@ -671,11 +792,41 @@ function photoCarousel() {
     if (image || !keep) displayPhoto(image);
   }
 
-  function restorePhoto() {
+  function sizeViewer(image) {
+    viewer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
+  }
+
+  function openPhotoViewer() {
+    if (viewer.open || opener.disabled || !photos.length) return;
+    const source = photos[visibleIndex];
+    const photo = document.getElementById('cover-photo');
+    opener.focus({preventScroll: true});
+    if (!photo.hidden) sizeViewer(photo);
+    if (!photo.hidden && (typeof source === 'string' || location.protocol === 'file:' ||
+        photo.getAttribute('src') !== source.url || source.url.startsWith('data:'))) {
+      const snapshot = photo.cloneNode();
+      snapshot.removeAttribute('id');
+      snapshot.alt = '';
+      opener.replaceChildren(snapshot);
+    }
+    unavailable.textContent = 'Фото недоступно';
+    frame.append(photo, unavailable, controls);
+    viewer.showModal();
+    showPhoto(visibleIndex);
+  }
+
+  function closePhotoViewer() {
+    if (!viewer.open) return;
     cancelPhoto();
     index = visibleIndex;
-    const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
-    if (thumbnail) displayPhoto(thumbnail);
+    if (typeof photos[index] !== 'string') {
+      const thumbnail = albumPhotos.cachedThumbnail(photos[index]);
+      if (thumbnail) displayPhoto(thumbnail);
+    }
+    unavailable.textContent = 'Открыть фото';
+    opener.replaceChildren(document.getElementById('cover-photo'), unavailable);
+    document.getElementById('song-badge').before(controls);
+    viewer.close();
   }
 
   document.getElementById('photo-prev').onclick = () => showPhoto(index - 1);
@@ -686,12 +837,12 @@ function photoCarousel() {
     event.preventDefault();
     showPhoto(index + (event.key === 'ArrowLeft' ? -1 : 1));
   });
-  for (const area of [media, viewer].filter(Boolean)) {
+  for (const area of [media, viewer]) {
     area.onpointerdown = event => {
       swiped = false;
       if (controls.hidden || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(#photo-open), a')) return;
       swipe = event;
-      const capture = opener?.contains(event.target) ? opener : area;
+      const capture = opener.contains(event.target) ? opener : area;
       capture.setPointerCapture(event.pointerId);
     };
     area.onpointercancel = () => { swipe = null; };
@@ -704,26 +855,48 @@ function photoCarousel() {
       if (swiped) showPhoto(index + (dx > 0 ? -1 : 1));
     };
   }
-  if (opener) opener.onclick = event => {
+  const viewerState = 'photo-viewer';
+  opener.onclick = event => {
     if (event.detail && swiped) return;
-    openPhotoViewer(photos[visibleIndex]);
-    showPhoto(visibleIndex);
+    history.pushState(viewerState, '');
+    openPhotoViewer();
+  };
+  window.addEventListener('popstate', event => {
+    if (event.state !== viewerState) closePhotoViewer();
+    else if (opener.inert) history.back();
+    else openPhotoViewer();
+  });
+  if (history.state === viewerState) history.back();
+
+  let backdropPress;
+  viewer.addEventListener('pointerdown', event => {
+    backdropPress = event.isPrimary && event.target === viewer ? event : undefined;
+  });
+  viewer.onclick = event => {
+    if (!backdropPress || event.target !== viewer) return;
+    const {clientX, clientY} = event;
+    if (Math.hypot(clientX - backdropPress.clientX, clientY - backdropPress.clientY) > 10) return;
+    if (document.elementFromPoint(clientX, clientY) === viewer) history.back();
+  };
+  viewer.oncancel = event => {
+    event.preventDefault();
+    history.back();
   };
 
   function showPhotos(items) {
     cancelPhoto();
     photos = items;
     swipe = null;
-    if (opener) opener.disabled = true;
+    opener.disabled = true;
     photoTemplate.hidden = unavailable.hidden = true;
     document.getElementById('cover-photo').replaceWith(photoTemplate);
     controls.hidden = photos.length < 2;
     position.textContent = '1/' + photos.length;
     if (photos.length) showPhoto(0);
   }
-  return {showPhotos, restorePhoto};
+  return {showPhotos, closePhotoViewer};
 }
-const {showPhotos, restorePhoto} = photoCarousel();
+const {showPhotos, closePhotoViewer} = photoCarousel();
 </script>
 <script>
 // The list, card and form use the same link even when metadata is unavailable.
@@ -855,6 +1028,7 @@ for (const field of [...requiredTextFields, song]) {
 }
 
 function show(screen) {
+  if (screen !== story) screen.querySelector('.submit-story').before(byId('card'));
   for (const step of [story, preview, confirmation]) step.hidden = step !== screen;
   byId('prototype-tools').hidden = screen !== story;
   const focusTarget = screen.querySelector('h1') || screen;
@@ -1432,13 +1606,14 @@ const coverMedia = preview.querySelector('.cover-media');
 const audioBadge = byId('audio-badge');
 const coverWave = byId('cover-wave');
 const coverWavePath = coverWave.querySelector('path');
+const defaultCoverWave = coverWavePath.getAttribute('d');
 const coverWaveStops = coverWave.querySelectorAll('stop');
 const coverTime = byId('voice-duration');
 let coverHasPlayed = false;
 let coverAnimation = 0;
 
 function fitCaption() {
-  if (preview.hidden) return;
+  if (!coverMedia.clientHeight) return;
   coverFigure.classList.remove('long-caption');
   const caption = byId('caption');
   if (caption.getBoundingClientRect().height > coverMedia.clientHeight * 0.87) {
@@ -1449,7 +1624,7 @@ new ResizeObserver(fitCaption).observe(coverMedia);
 document.fonts.addEventListener('loadingdone', fitCaption);
 
 function drawCoverPosition() {
-  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || preview.hidden) return;
+  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || !story.hidden) return;
   const duration = mediaDuration(coverVoice);
   const position = Math.min(duration, coverVoice.currentTime);
   const time = formatTime(coverHasPlayed ? position : audioLength(coverVoice));
@@ -1464,7 +1639,7 @@ function animateCoverWave() {
 
 function syncCoverPlayer(event) {
   cancelAnimationFrame(coverAnimation);
-  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || preview.hidden) return;
+  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || !story.hidden) return;
   if (event?.type === 'playing') coverHasPlayed = true;
   if (coverVoice.ended || coverVoice.error) coverHasPlayed = false;
   const playing = coverHasPlayed && !coverVoice.paused;
@@ -1585,6 +1760,7 @@ addStory.onclick = async () => {
   if (preview.hidden || addStory.disabled) return;
   addStory.disabled = true;
   backToStory.disabled = true;
+  byId('photo-open').inert = true;
   submitLabel.textContent = 'Добавляем…';
   submitStatus.textContent = '';
   const request = new AbortController();
@@ -1601,18 +1777,17 @@ addStory.onclick = async () => {
       submitStatus.textContent = 'Файлы слишком большие. Выбери фото поменьше или сократи запись.';
       return;
     }
-    if (!response.ok || (await response.json()).id !== current.id) throw new Error('Story not confirmed');
-    const draft = current.draft;
-    byId('confirmation-photo').src = draft.photos[0];
-    displayText('confirmation-title', draft.title);
-    displayText('confirmation-sender', senderSignature(draft.sender));
-    clearPreviewAudio();
+    const receipt = await response.json();
+    if (!response.ok || receipt.id !== current.id) throw new Error('Story not confirmed');
+    confirmation.dataset.tone = ['pink', 'yellow', 'blue'][(receipt.index ?? 0) % 3];
     show(confirmation);
-    // Keep only the first image for the confirmation screen.
-    showPhotos([]);
-    setPhotos([]);
-    for (const url of draft.photos.slice(1)) {
-      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    showPhotos(current.draft.photos);
+    fitCaption();
+    if (current.draft.audioKind === 'voice') {
+      coverHasPlayed = false;
+      coverWavePath.setAttribute('d', defaultCoverWave);
+      coverVoice.load();
+      syncCoverPlayer();
     }
     submission = null;
   } catch {
@@ -1622,15 +1797,17 @@ addStory.onclick = async () => {
     submitLabel.textContent = 'Добавить историю';
     addStory.disabled = false;
     backToStory.disabled = false;
+    byId('photo-open').inert = false;
   }
 };
 
 byId('another-story').onclick = () => {
-  const cover = byId('confirmation-photo');
-  for (const url of [cover.src, voiceUrl]) {
+  clearPreviewAudio();
+  showPhotos([]);
+  for (const url of [...photoUrls, voiceUrl]) {
     if (url.startsWith('blob:')) URL.revokeObjectURL(url);
   }
-  cover.removeAttribute('src');
+  setPhotos([]);
   for (const field of [...requiredTextFields, song]) field.value = '';
   voiceUrl = '';
   recordedSeconds = 0;

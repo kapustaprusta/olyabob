@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Твоя история · Альбом Оли</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../album/card.css">
   <script defer src="carousel.js"></script>
   <script defer src="music.js"></script>
   <script defer src="form.js"></script>
@@ -69,12 +70,14 @@
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 8h-11m4.8-4.8L2.5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         К истории
       </button>
-      <article>
+      <article id="card">
         <figure>
           <div class="cover-media">
-            <svg class="cover-burst" viewBox="0 0 202 162" aria-hidden="true"><path fill="currentColor" d="M82 0L106 46L142 11L136 58L185 40L153 76L202 86L149 100L174 129L130 116L138 161L104 124L87 148L73 120L35 162L50 106L0 100L53 77L14 32L71 53Z"/></svg>
-            <img id="cover-photo" alt="Фото из истории" draggable="false">
-            <span class="photo-unavailable" hidden>Фото недоступно</span>
+            <span class="cover-burst" aria-hidden="true"></span>
+            <button type="button" id="photo-open" aria-label="Увеличить фото" aria-haspopup="dialog" aria-controls="photo-viewer" disabled>
+              <img id="cover-photo" alt="Фото из истории" draggable="false" hidden>
+              <span class="photo-unavailable" hidden>Открыть фото</span>
+            </button>
             <span class="star star-left" aria-hidden="true"></span>
             <span class="star star-small" aria-hidden="true"></span>
             <span class="star star-right" aria-hidden="true"></span>
@@ -97,12 +100,24 @@
             </a>
             <button type="button" id="audio-badge" class="cover-badge" aria-controls="cover-voice" hidden>
               <span class="play-icon" aria-hidden="true"></span>
-              <span><strong>Голосовушка</strong><span class="voice-info"><svg id="cover-wave" viewBox="0 0 64 32" width="58" height="12" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cover-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="64" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs><path fill="none" stroke="url(#cover-wave-progress)" stroke-width="2.4" stroke-linecap="round"/></svg><small id="voice-duration"></small></span></span>
+              <span>
+                <strong>Голосовушка</strong>
+                <span class="voice-info">
+                  <svg id="cover-wave" viewBox="0 0 64 32" width="58" height="12" preserveAspectRatio="none" aria-hidden="true">
+                    <defs><linearGradient id="cover-wave-progress" gradientUnits="userSpaceOnUse" x1="0" x2="64" y1="0" y2="0"><stop offset="0" class="wave-played"/><stop offset="0" class="wave-unplayed"/></linearGradient></defs>
+                    <path fill="none" stroke="url(#cover-wave-progress)" stroke-width="2.4" stroke-linecap="round" d="M2 6.94v18.13M6 13.77v4.45M10 7.69v16.61M14 7.41v17.18M18 6.41v19.17M22 11.35v9.31M26 7.95v16.09M30 7.32v17.37M34 9.38v13.24M38 8.47v15.05M42 8.40v15.20M46 9.13v13.74M50 11.60v8.81M54 6.44v19.12M58 8.06v15.88M62 9.39v13.21"/>
+                  </svg>
+                  <small id="voice-duration"></small>
+                </span>
+              </span>
             </button>
             <audio id="cover-voice" preload="metadata" hidden></audio>
           </div>
           <figcaption id="caption"></figcaption>
         </figure>
+        <dialog id="photo-viewer" aria-label="Просмотр фото" aria-description="Чтобы закрыть просмотр, нажми за пределами фото или используй клавишу Escape." autofocus>
+          <div id="viewer-frame"></div>
+        </dialog>
         <h2 id="card-title"></h2>
         <p id="card-message"></p>
       </article>
@@ -116,19 +131,16 @@
     </section>
 
     <section id="confirmation" class="screen" aria-labelledby="confirmation-heading" hidden>
-      <p id="confirmation-greeting">Спасибо!</p>
-      <h1 id="confirmation-heading" tabindex="-1">Твоя история<br>в альбоме</h1>
-      <figure>
-        <img id="confirmation-photo" alt="Фото из твоей истории">
-        <figcaption>
-          <p id="confirmation-title" hidden></p>
-          <p id="confirmation-sender" hidden></p>
-        </figcaption>
-      </figure>
-      <button type="button" class="primary" id="another-story">
-        Добавить новую историю
-        <span class="submit-arrow" aria-hidden="true"><img src="arrow-right.svg" alt=""></span>
-      </button>
+      <header>
+        <p id="confirmation-greeting">Спасибо!</p>
+        <h1 id="confirmation-heading" tabindex="-1">Твоя история<br>в альбоме</h1>
+      </header>
+      <div class="submit-story">
+        <button type="button" class="primary" id="another-story">
+          Добавить новую историю
+          <span class="submit-arrow" aria-hidden="true"><img src="arrow-right.svg" alt=""></span>
+        </button>
+      </div>
     </section>
     <footer class="watermark">© олл гуд inc.</footer>
   </main>

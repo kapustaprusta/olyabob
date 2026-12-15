@@ -41,7 +41,7 @@ test('порядок после перетаскивания сохраняет�
     await route.fulfill({ json: { id: body.get('id') } })
   })
   await page.locator('#add-story').click()
-  await expect(page.locator('#confirmation-photo')).toHaveAttribute('src', cover!)
+  await expect(page.locator('#confirmation #cover-photo')).toHaveAttribute('src', cover!)
   expect(uploaded.map(file => file.name)).toEqual([
     'ramen.webp', 'beagle.webp', 'fernsehturm.webp', 'liberty.webp', 'bottle.webp',
   ])

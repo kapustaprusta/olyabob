@@ -54,7 +54,10 @@ test('две формы открыты вместе, в альбоме оста�
   const after = await frameColor(page)
   expect(after).not.toBe(before)
   await page.locator('#add-story').click()
-  await expect(page.locator('#confirmation')).toBeVisible()
+  await expect(page.locator('#confirmation #card-title')).toHaveText(name)
+  await expect(page.locator('#confirmation #audio-badge')).toBeVisible()
+  await expect(page.locator('#confirmation #photo-position')).toHaveText('1/2')
+  expect(await frameColor(page)).toBe(after)
 
   // A full-size response may arrive as soon as the list opens.
   const originals = new Map<string, Response>()
@@ -67,6 +70,7 @@ test('две формы открыты вместе, в альбоме оста�
   await expect(row.locator('.print')).toHaveCSS('background-color', after)
   await row.click()
   await expect(album.locator('#card-title')).toHaveText(name)
+  await expect(album.locator('#cover-wave path')).toHaveAttribute('d', (await page.locator('#cover-wave path').getAttribute('d'))!)
   expect(await frameColor(album)).toBe(after)
   const image = album.locator('#cover-photo')
   async function checkPhoto(path: string) {

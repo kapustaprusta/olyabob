@@ -69,6 +69,7 @@ for (const field of [...requiredTextFields, song]) {
 }
 
 function show(screen) {
+  if (screen !== story) screen.querySelector('.submit-story').before(byId('card'));
   for (const step of [story, preview, confirmation]) step.hidden = step !== screen;
   byId('prototype-tools').hidden = screen !== story;
   const focusTarget = screen.querySelector('h1') || screen;
@@ -646,13 +647,14 @@ const coverMedia = preview.querySelector('.cover-media');
 const audioBadge = byId('audio-badge');
 const coverWave = byId('cover-wave');
 const coverWavePath = coverWave.querySelector('path');
+const defaultCoverWave = coverWavePath.getAttribute('d');
 const coverWaveStops = coverWave.querySelectorAll('stop');
 const coverTime = byId('voice-duration');
 let coverHasPlayed = false;
 let coverAnimation = 0;
 
 function fitCaption() {
-  if (preview.hidden) return;
+  if (!coverMedia.clientHeight) return;
   coverFigure.classList.remove('long-caption');
   const caption = byId('caption');
   if (caption.getBoundingClientRect().height > coverMedia.clientHeight * 0.87) {
@@ -663,7 +665,7 @@ new ResizeObserver(fitCaption).observe(coverMedia);
 document.fonts.addEventListener('loadingdone', fitCaption);
 
 function drawCoverPosition() {
-  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || preview.hidden) return;
+  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || !story.hidden) return;
   const duration = mediaDuration(coverVoice);
   const position = Math.min(duration, coverVoice.currentTime);
   const time = formatTime(coverHasPlayed ? position : audioLength(coverVoice));
@@ -678,7 +680,7 @@ function animateCoverWave() {
 
 function syncCoverPlayer(event) {
   cancelAnimationFrame(coverAnimation);
-  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || preview.hidden) return;
+  if (!coverVoice.hasAttribute('src') || audioKind !== 'voice' || !story.hidden) return;
   if (event?.type === 'playing') coverHasPlayed = true;
   if (coverVoice.ended || coverVoice.error) coverHasPlayed = false;
   const playing = coverHasPlayed && !coverVoice.paused;
@@ -799,6 +801,7 @@ addStory.onclick = async () => {
   if (preview.hidden || addStory.disabled) return;
   addStory.disabled = true;
   backToStory.disabled = true;
+  byId('photo-open').inert = true;
   submitLabel.textContent = 'Добавляем…';
   submitStatus.textContent = '';
   const request = new AbortController();
@@ -815,18 +818,17 @@ addStory.onclick = async () => {
       submitStatus.textContent = 'Файлы слишком большие. Выбери фото поменьше или сократи запись.';
       return;
     }
-    if (!response.ok || (await response.json()).id !== current.id) throw new Error('Story not confirmed');
-    const draft = current.draft;
-    byId('confirmation-photo').src = draft.photos[0];
-    displayText('confirmation-title', draft.title);
-    displayText('confirmation-sender', senderSignature(draft.sender));
-    clearPreviewAudio();
+    const receipt = await response.json();
+    if (!response.ok || receipt.id !== current.id) throw new Error('Story not confirmed');
+    confirmation.dataset.tone = ['pink', 'yellow', 'blue'][(receipt.index ?? 0) % 3];
     show(confirmation);
-    // Keep only the first image for the confirmation screen.
-    showPhotos([]);
-    setPhotos([]);
-    for (const url of draft.photos.slice(1)) {
-      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    showPhotos(current.draft.photos);
+    fitCaption();
+    if (current.draft.audioKind === 'voice') {
+      coverHasPlayed = false;
+      coverWavePath.setAttribute('d', defaultCoverWave);
+      coverVoice.load();
+      syncCoverPlayer();
     }
     submission = null;
   } catch {
@@ -836,15 +838,17 @@ addStory.onclick = async () => {
     submitLabel.textContent = 'Добавить историю';
     addStory.disabled = false;
     backToStory.disabled = false;
+    byId('photo-open').inert = false;
   }
 };
 
 byId('another-story').onclick = () => {
-  const cover = byId('confirmation-photo');
-  for (const url of [cover.src, voiceUrl]) {
+  clearPreviewAudio();
+  showPhotos([]);
+  for (const url of [...photoUrls, voiceUrl]) {
     if (url.startsWith('blob:')) URL.revokeObjectURL(url);
   }
-  cover.removeAttribute('src');
+  setPhotos([]);
   for (const field of [...requiredTextFields, song]) field.value = '';
   voiceUrl = '';
   recordedSeconds = 0;

@@ -135,20 +135,10 @@ audio { display: block; width: 100%; margin-top: 8px }
 #submit-status:empty { display: none }
 #add-story, #another-story { width: 100%; border-radius: 12px; font: 800 16px/22px "Manrope", Arial, sans-serif }
 .submit-arrow { display: grid; width: 20px; height: 20px; place-items: center }
-#confirmation {
-  gap: 0;
-  padding: 51px 24px 28px;
-  color: #252525;
-  overflow-wrap: anywhere;
-  font-family: "Golos Text", Arial, sans-serif;
-}
+#confirmation { -webkit-font-smoothing: antialiased }
+#confirmation header { padding: 12px 24px 8px; overflow-wrap: anywhere }
 #confirmation-greeting { margin: 0 0 8px; font-size: 26px; font-weight: 500; line-height: 38px; letter-spacing: -.01em }
 #confirmation-heading { margin: 0; font: 500 clamp(29px, 9.23vw, 36px)/1.1667 "Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation figure { margin: clamp(24px, 100svh - 540px, 103px) 0 24px }
-#confirmation-photo { display: block; width: 252px; max-width: 100%; aspect-ratio: 252 / 184; object-fit: contain; object-position: left; border-radius: 4px }
-#confirmation figcaption { margin-top: 13px }
-#confirmation-title { margin: 0 0 6px; font: 500 17px/23px "Unbounded", Arial, sans-serif; letter-spacing: -.02em }
-#confirmation-sender { margin: 0; font-size: 17px; line-height: 25px }
 #another-story { gap: 8px }
 
 #record-status, .field-error { font-size: 14px; line-height: 19px; color: #b4234a }

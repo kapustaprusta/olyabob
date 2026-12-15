@@ -66,9 +66,10 @@ export function musicLabel(url: URL | null) {
 }
 
 // Only the bundled template is markup. All submitted text is rendered with textContent.
-byId('card').innerHTML = card
-const figure = byId('card').querySelector('figure')!
-const media = byId('card').querySelector<HTMLElement>('.cover-media')!
+const article = byId('card')
+article.innerHTML = card
+const figure = article.querySelector('figure')!
+const media = article.querySelector<HTMLElement>('.cover-media')!
 const caption = byId('caption')
 const songBadge = byId<HTMLAnchorElement>('song-badge')
 const audioBadge = byId('audio-badge')
@@ -82,6 +83,7 @@ const controls = byId('photo-controls')
 const counter = byId('photo-position')
 const opener = byId<HTMLButtonElement>('photo-open')
 const viewer = byId<HTMLDialogElement>('photo-viewer')
+export const viewerState = 'photo-viewer'
 const frame = byId('viewer-frame')
 // Reuse list requests in the carousel, keeping at most two ten-photo stories in memory.
 const thumbnails = new Map<string, HTMLImageElement>()
@@ -203,7 +205,9 @@ async function showPhoto(position: number) {
   cancelPhoto()
   index = (position + photos.length) % photos.length
   const photo = photos[index]
-  const cached = viewer.open && originals.get(photo.url)
+  // The form already shows the original. Keep its temporary URL out of the album cache.
+  const loadOriginal = viewer.open && !photo.url.startsWith('blob:')
+  const cached = loadOriginal && originals.get(photo.url)
   if (cached) {
     displayPhoto(cached)
     return
@@ -213,13 +217,13 @@ async function showPhoto(position: number) {
   const busy = viewer.open ? frame : controls.hidden ? media : counter
   busy.setAttribute('aria-busy', 'true')
   // Jump the queue on tap, but let the album finish the download even if the viewer closes.
-  if (viewer.open && queuedOriginals.has(photo.url)) startQueuedOriginal(photo.url, 'high')
-  const shared = viewer.open ? backgroundLoads.get(photo.url) : undefined
+  if (loadOriginal && queuedOriginals.has(photo.url)) startQueuedOriginal(photo.url, 'high')
+  const shared = loadOriginal ? backgroundLoads.get(photo.url) : undefined
   if (shared) shared.fetchPriority = 'high'
-  const request = { original: viewer.open && !shared ? loadImage(photo.url, 'high') : undefined }
+  const request = { original: loadOriginal && !shared ? loadImage(photo.url, 'high') : undefined }
   pendingPhoto = request
   const next = shared ?? request.original ?? thumbnailFor(photo)
-  const thumb = viewer.open && !keep ? thumbnailFor(photo) : undefined
+  const thumb = loadOriginal && !keep ? thumbnailFor(photo) : undefined
   // The preview may finish after the original, or after the user has moved on.
   const preview = thumb?.decode().then(() => {
     if (pendingPhoto !== request) return
@@ -286,18 +290,14 @@ function closeViewer() {
   viewer.close()
 }
 
-export function enablePhotoViewer() {
-  const viewerState = 'photo-viewer'
-  missing.textContent = 'Открыть фото'
-  opener.append(photoTemplate, missing)
-  opener.hidden = false
+function enablePhotoViewer() {
   function openViewer() {
     if (viewer.open || opener.disabled || !photos.length) return
     const photo = byId<HTMLImageElement>('cover-photo')
     opener.focus({ preventScroll: true })
     if (!photo.hidden) sizeViewer(photo)
-    // Only clone a thumbnail for the blurred backdrop. Cloning an original can fetch it again.
-    if (!photo.hidden && photo.getAttribute('src') !== photos[visibleIndex].url) {
+    // Use a thumbnail or local file for the backdrop without refetching a remote original.
+    if (!photo.hidden && (photo.src.startsWith('blob:') || photo.getAttribute('src') !== photos[visibleIndex].url)) {
       const snapshot = photo.cloneNode() as HTMLImageElement
       snapshot.removeAttribute('id')
       snapshot.alt = ''
@@ -316,8 +316,10 @@ export function enablePhotoViewer() {
     openViewer()
   }
   window.addEventListener('popstate', event => {
-    if (event.state === viewerState) openViewer()
-    else closeViewer()
+    if (event.state !== viewerState) closeViewer()
+    // Forward can revisit a closed photo while the form is submitting.
+    else if (opener.inert) history.back()
+    else openViewer()
   })
   // Reload starts on the card. Return to its existing history entry.
   if (history.state === viewerState) history.back()
@@ -338,6 +340,7 @@ export function enablePhotoViewer() {
     history.back()
   }
 }
+enablePhotoViewer()
 
 function fitCaption() {
   if (!media.clientHeight) return
@@ -385,11 +388,11 @@ export function stopCard() {
 
 export function renderCard(story: Story) {
   stopCard()
-  applyPalette(byId('preview'), story.palette)
+  applyPalette(article.parentElement!, story.palette)
   photos = story.photos?.length ? story.photos : [story.photo]
   controls.hidden = photos.length < 2
   counter.textContent = `1/${photos.length}`
-  if (!opener.hidden && !connection?.saveData) {
+  if (!photos[0].url.startsWith('blob:') && !connection?.saveData) {
     for (let i = 0; i < photos.length; i++) {
       thumbnailFor(photos[i], i < 2 || i === photos.length - 1 ? 'high' : 'low')
     }

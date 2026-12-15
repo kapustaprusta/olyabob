@@ -93,16 +93,16 @@ body:has(#photo-viewer[open]) { filter: blur(8px) }
   clip-path: none;
   background: url("assets/star.svg") top center / 95.1% auto no-repeat;
 }
-#preview[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
-#preview[data-tone="blue"] .cover-media::before { background: var(--blue) }
-#preview[data-tone="blue"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
+[data-tone="yellow"] .cover-media::before { background: var(--yellow) }
+[data-tone="blue"] .cover-media::before { background: var(--blue) }
+[data-tone="blue"] .cover-media > :is(#cover-photo, #photo-open, #photo-controls) {
   --photo-angle: -2.5deg;
   left: 16.1538%;
   top: 16.6667%;
 }
-#preview[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
-#preview[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }
-#preview[data-tone="blue"] .wave-played { stop-color: var(--blue) }
+[data-tone="blue"] .cover-badge { background: var(--ink); color: var(--blue) }
+[data-tone="blue"] :is(.song-arrow, .play-icon) { background: var(--blue); color: var(--ink) }
+[data-tone="blue"] .wave-played { stop-color: var(--blue) }
 #audio-badge { min-height: 44px }
 #audio-status { margin: 0 24px 12px; font-size: 15px; line-height: 21px }
 #audio-status:empty { margin: 0 }
