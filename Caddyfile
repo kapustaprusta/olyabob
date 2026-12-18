@@ -12,6 +12,8 @@
 		@pages path / /add/* /album/*
 		header @pages Cache-Control no-store
 		root * /srv
+		@home `path('/') && {env.ALBUM_COVER} != ''`
+		redir @home {env.ALBUM_COVER} 302
 		@noKey path /add /add/ /album /album/
 		redir @noKey / 302
 		@page path_regexp page ^/(add|album)/[^/]+/?$

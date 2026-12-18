@@ -2,6 +2,7 @@ services:
   caddy:
     environment:
       SITE_ADDRESS: olyabob.com
+      ALBUM_COVER: "/album/${ALBUM_KEY:?Set ALBUM_KEY}#cover"
     ports: !override
       - "80:80"
       - "443:443"
